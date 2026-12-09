@@ -367,6 +367,7 @@ details[open] .sumrow::after{transform:rotate(90deg)}
     <h4 class="gh">Bảo mật và widget</h4>
     <div class="card list">
       <div class="li"><span>Khoá app bằng vân tay<small id="lockMsg">Hoặc mã khoá màn hình</small></span><input type="checkbox" class="sw" id="lockChk" aria-label="Khoá app"></div>
+      <div class="li"><span>Phiên làm việc 5 phút<small>Không thao tác 5 phút thì ẩn số tiền và hỏi vân tay lại</small></span><input type="checkbox" class="sw" id="sessChk" aria-label="Phiên làm việc"></div>
       <div class="li col"><span>Độ đậm nền widget<b id="wAlphaV">100%</b></span><input type="range" id="wAlpha" min="0" max="100" step="5" value="100"><small class="sub">Kéo sang trái để nền trong suốt hơn, 0% là chỉ còn chữ.</small></div>
     </div>
     <div class="card" id="rulesBox" style="display:none"></div>
@@ -493,7 +494,12 @@ const reveal={hero:false,bal:false};const MASK='******';
 const EYE_ON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>';
 const mk=(k,v)=>reveal[k]?v:MASK;
-function toggleEye(k){reveal[k]=!reveal[k];if(k==='hero')renderHero();else renderBal()}
+const revT={};
+function toggleEye(k){reveal[k]=!reveal[k];clearTimeout(revT[k]);
+ // amounts stay visible for one minute only
+ if(reveal[k])revT[k]=setTimeout(()=>{reveal[k]=false;k==='hero'?renderHero():renderBal()},60000);
+ if(k==='hero')renderHero();else renderBal()}
+window.__sessionEnd=()=>{for(const k in reveal){reveal[k]=false;clearTimeout(revT[k])}if($('#sheet').classList.contains('on'))closeForm();catFilter=null;go('home')};
 
 /* current balances: latest known balance (typed in, or from a VCB notification), then every entry after it */
 const hm=ts=>{const d=new Date(ts);return pad(d.getHours())+':'+pad(d.getMinutes())};
@@ -935,7 +941,7 @@ function renderList(){
 function renderMail(){
  renderSkipped();renderRules();renderNotifBox();
  $('#notiChk').checked=meta.notify!==false;$('#dueDays').value=meta.dueDays||'';$('#dueBefore').value=meta.dueBefore||'';
- $('#lockChk').checked=!!(NB&&NB.getLock&&NB.getLock());{const a=meta.wAlpha==null?100:+meta.wAlpha;$('#wAlpha').value=a;$('#wAlphaV').textContent=a+'%'}
+ $('#lockChk').checked=!!(NB&&NB.getLock&&NB.getLock());$('#sessChk').checked=!(NB&&NB.getSession)||NB.getSession();{const a=meta.wAlpha==null?100:+meta.wAlpha;$('#wAlpha').value=a;$('#wAlphaV').textContent=a+'%'}
  const la=(meta.anchors||[]).slice(-1)[0];if(la&&!$('#rMsg').textContent)$('#rMsg').textContent='Mốc gần nhất: '+la.acc+' '+nf.format(la.bal)+' ₫ lúc '+new Date(la.ts).toLocaleString('vi-VN');
  $('#syncInfo').textContent=meta.lastSync?('Lần cuối: '+new Date(meta.lastSync).toLocaleString('vi-VN')+' · '+live().filter(t=>t.source==='mail').length+' giao dịch từ email'):'Chưa đồng bộ. Lần đầu mất vài phút, hãy giữ app mở.';
  $('#qry').value=meta.q||DEFAULT_Q;$('#auto').checked=meta.auto!==false;
@@ -1279,6 +1285,7 @@ $('#dueDays').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueDay
 $('#dueBefore').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueBefore=n>0&&n<20?n:0;store.saveMeta();toast('Đã lưu')};
 $('#wAlpha').oninput=e=>{$('#wAlphaV').textContent=e.target.value+'%'};
 $('#wAlpha').onchange=e=>{meta.wAlpha=+e.target.value;store.saveMeta();pushWidget();toast('Đã đổi độ trong suốt widget')};
+$('#sessChk').onchange=e=>{if(NB&&NB.setSession)NB.setSession(e.target.checked);toast(e.target.checked?'Đã bật phiên làm việc 5 phút':'Đã tắt phiên làm việc')};
 $('#lockChk').onchange=async e=>{const on=e.target.checked;try{await nb('setLock',on);$('#lockMsg').textContent=on?'Đã bật khoá. App sẽ hỏi vân tay mỗi khi mở lại.':'Đã tắt khoá.'}catch(err){e.target.checked=!on;$('#lockMsg').textContent=err.code==='no_biometric'?'Máy chưa cài vân tay hoặc mã khoá màn hình.':'Chưa bật được khoá.'}};
 let wipeArm=0;
 $('#wipeBtn').onclick=async()=>{if(Date.now()-wipeArm>4000){wipeArm=Date.now();$('#wipeBtn').textContent='Bấm lần nữa để xoá hết';setTimeout(()=>$('#wipeBtn').textContent='Xoá toàn bộ dữ liệu',4000);return}

@@ -38,6 +38,32 @@ class MainActivity : FragmentActivity() {
     private lateinit var bridge: Bridge
     private lateinit var lockView: View
     private var unlocked = false
+    private var lastTouch = SystemClock.elapsedRealtime()
+    private var lockText: TextView? = null
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            if (AppLock.session(this@MainActivity) && lockView.visibility != View.VISIBLE &&
+                SystemClock.elapsedRealtime() - lastTouch > AppLock.SESSION_MS
+            ) endSession()
+            ticker.postDelayed(this, 10_000)
+        }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastTouch = SystemClock.elapsedRealtime()
+    }
+
+    /** No touch for 5 minutes: hide amounts, go back to the overview and ask for the fingerprint again. */
+    private fun endSession() {
+        lastTouch = SystemClock.elapsedRealtime()
+        web.evaluateJavascript("window.__sessionEnd&&window.__sessionEnd()", null)
+        if (!AppLock.available(this)) return
+        unlocked = false
+        lockText?.text = "Hết phiên làm việc\nChạm Mở khoá để tiếp tục"
+        lockView.visibility = View.VISIBLE
+    }
     private var stoppedAt = 0L
     private var prompting = false
     private var startView = ""
@@ -198,6 +224,12 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (AppLock.session(this) && stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > AppLock.SESSION_MS &&
+            lockView.visibility != View.VISIBLE
+        ) {
+            endSession()
+            if (lockView.visibility == View.VISIBLE) lockView.post { askUnlock() }
+        }
         // ask again after the app was in the background for more than 30 seconds
         if (AppLock.enabled(this) && (!unlocked || SystemClock.elapsedRealtime() - stoppedAt > 30_000)) {
             unlocked = false
@@ -223,7 +255,9 @@ class MainActivity : FragmentActivity() {
             prompting = false
             if (ok) {
                 unlocked = true
+                lastTouch = SystemClock.elapsedRealtime()
                 lockView.visibility = View.GONE
+                lockText?.text = "Sổ chi tiêu đang khoá"
             }
         }
     }
@@ -242,6 +276,7 @@ class MainActivity : FragmentActivity() {
             setBackgroundColor(bg)
             isClickable = true
             addView(TextView(context).apply {
+                lockText = this
                 text = "Sổ chi tiêu đang khoá"
                 textSize = 20f
                 setTextColor(if (dark) Color.WHITE else Color.BLACK)
@@ -257,10 +292,13 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         inForeground = true
+        ticker.removeCallbacks(tick)
+        ticker.postDelayed(tick, 10_000)
     }
 
     override fun onPause() {
         inForeground = false
+        ticker.removeCallbacks(tick)
         super.onPause()
     }
 

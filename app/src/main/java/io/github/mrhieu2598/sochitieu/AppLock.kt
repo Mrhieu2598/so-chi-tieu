@@ -20,6 +20,16 @@ object AppLock {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("lock", on).apply()
     }
 
+    /** "Work session": lock again after 5 minutes without touching the app. On by default. */
+    fun session(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("session", true)
+
+    fun setSession(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("session", on).apply()
+    }
+
+    const val SESSION_MS = 5 * 60_000L
+
     fun available(ctx: Context): Boolean =
         BiometricManager.from(ctx).canAuthenticate(AUTH) == BiometricManager.BIOMETRIC_SUCCESS
 

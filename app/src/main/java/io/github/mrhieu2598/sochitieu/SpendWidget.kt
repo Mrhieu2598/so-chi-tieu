@@ -27,11 +27,19 @@ object Widgets {
     /** Amounts are hidden on the home screen until the eye is tapped. */
     /** Each widget kind has its own eye: tapping it shows/hides only that widget's amounts. */
     fun revealed(ctx: Context, kind: String) =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("reveal_$kind", false)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("reveal_until_$kind", 0L) > System.currentTimeMillis()
 
+    /** Shows the amounts for one minute, then a worker redraws the widget hidden again. */
     fun toggleEye(ctx: Context, kind: String) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        p.edit().putBoolean("reveal_$kind", !p.getBoolean("reveal_$kind", false)).apply()
+        val show = !revealed(ctx, kind)
+        p.edit().putLong("reveal_until_$kind", if (show) System.currentTimeMillis() + 60_000 else 0L).apply()
+        if (show) {
+            val req = androidx.work.OneTimeWorkRequestBuilder<WidgetHideWorker>()
+                .setInitialDelay(61, java.util.concurrent.TimeUnit.SECONDS).build()
+            androidx.work.WorkManager.getInstance(ctx)
+                .enqueueUniqueWork("widget_hide_$kind", androidx.work.ExistingWorkPolicy.REPLACE, req)
+        }
         refreshAll(ctx)
     }
 
@@ -380,3 +388,10 @@ class CategoryWidget : BaseWidget()
 class CardWidget : BaseWidget()
 class RecentWidget : BaseWidget()
 class QuickAddWidget : BaseWidget()
+
+class WidgetHideWorker(ctx: Context, params: androidx.work.WorkerParameters) : androidx.work.Worker(ctx, params) {
+    override fun doWork(): Result {
+        Widgets.refreshAll(applicationContext)
+        return Result.success()
+    }
+}

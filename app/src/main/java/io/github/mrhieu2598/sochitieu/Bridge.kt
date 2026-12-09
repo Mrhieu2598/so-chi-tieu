@@ -276,6 +276,12 @@ class Bridge(
     fun getLock(): Boolean = AppLock.enabled(ctx)
 
     @JavascriptInterface
+    fun getSession(): Boolean = AppLock.session(ctx)
+
+    @JavascriptInterface
+    fun setSession(on: Boolean) = AppLock.setSession(ctx, on)
+
+    @JavascriptInterface
     fun setLock(id: String, on: Boolean) {
         val h = host ?: return reply(id, false, "io: không có giao diện")
         main.post { h.setLock(id, on) }
