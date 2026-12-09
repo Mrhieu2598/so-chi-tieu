@@ -89,6 +89,12 @@ object Widgets {
             val cmp = o.optString("cmp")
             rv.setTextViewText(R.id.w_cmp, cmp)
             rv.setViewVisibility(R.id.w_cmp, if (cmp.isEmpty()) View.GONE else View.VISIBLE)
+            val bal = listOfNotNull(
+                o.optString("bal").ifEmpty { null }?.let { "Số dư VCB $it" },
+                o.optString("debt").ifEmpty { null }?.let { "Nợ thẻ $it" },
+            ).joinToString("  ·  ")
+            rv.setTextViewText(R.id.w_bal, bal)
+            rv.setViewVisibility(R.id.w_bal, if (bal.isEmpty()) View.GONE else View.VISIBLE)
             val s = o.optString("synced")
             rv.setTextViewText(R.id.w_synced, if (s.isEmpty()) "" else "↻ $s")
             val d = o.optJSONArray("days")
