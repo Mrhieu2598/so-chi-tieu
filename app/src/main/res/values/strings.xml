@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Sổ chi tiêu</string>
+    <string name="widget_desc">Chi tiêu tháng này và 7 ngày gần nhất</string>
 </resources>
