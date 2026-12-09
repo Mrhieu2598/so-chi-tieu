@@ -128,6 +128,11 @@ textarea.in{min-height:90px;font-family:ui-monospace,monospace;font-size:13px}
 .rtab i{width:10px;height:10px;border-radius:3px}.rtab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rtab b{font-family:"Space Grotesk",sans-serif}.rtab em{font-style:normal;color:var(--mute);text-align:right}.rtab div>span:last-child{text-align:right;font-size:12px;font-weight:600}
 .list-card{background:var(--card);border-radius:22px;margin:8px 16px 0;box-shadow:var(--shadow);overflow:hidden}
+.sumrow{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;min-height:40px;list-style:none;font-size:16px}
+.sumrow::-webkit-details-marker{display:none}
+.sumrow::after{content:'›';font-size:22px;color:var(--mute);transition:transform .2s}
+details[open] .sumrow::after{transform:rotate(90deg)}
+.sumrow .st{margin-left:auto}
 .log .warn{color:var(--red)}.log .warn a,.skip a{color:var(--pri);font-weight:600}
 .skip{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line);font-size:14px}
 .skip b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.skip small{display:block;color:var(--mute);font-size:12px}
@@ -1003,7 +1008,6 @@ async function sync(full,interactive=true,onlyIds=null){
     const why=e&&e.code==='timeout'?'tải quá 30 giây':(e&&e.message||'lỗi đọc');
     const rec=Object.assign({id,why,at:Date.now()},inf);skippedNow.push(rec);
     meta.skipped=(meta.skipped||[]).filter(x=>x.id!==id).concat(rec).slice(-100);meta.seen.push(id);
-    logLink('⚠ Bỏ qua email "'+inf.subject+'"'+(inf.from?' từ '+inf.from:'')+' ('+why+')',gmailLink(inf.thread||id));
     return null;
    }finally{inflight.delete(id)}
   };
@@ -1030,7 +1034,7 @@ async function sync(full,interactive=true,onlyIds=null){
    await sleep(0);
   }
   linkDups();inferCard();
-  const tail=(dup?', bỏ '+dup+' email trùng':'')+(canc?', '+canc+' đơn huỷ':'')+(skippedNow.length?', bỏ qua '+skippedNow.length+' email lỗi (xem danh sách bên dưới)':'');
+  const tail=(dup?', bỏ '+dup+' email trùng':'')+(canc?', '+canc+' đơn huỷ':'')+(skippedNow.length?', bỏ qua '+skippedNow.length+' email':'');
   if(stopReq){store.saveMeta();prog(done/Math.max(total,1),'Đã dừng ở '+done+'/'+total+': thêm '+added+' giao dịch'+tail+'. Bấm Đồng bộ ngay để làm tiếp.')}
   else{if(!onlyIds)meta.lastSync=Date.now();store.saveMeta();prog(1,'Xong: thêm '+added+' giao dịch'+tail+'.')}
  }catch(e){prog(0,errText(e));console.warn(e)}
@@ -1041,9 +1045,9 @@ function renderSkipped(){
  const el=$('#skipBox');if(!el)return;const list=(meta.skipped||[]).slice().reverse();
  if(!list.length){el.innerHTML='';el.style.display='none';return}
  el.style.display='';
- el.innerHTML='<h3>Email bị bỏ qua</h3><p>Các email này tải hoặc đọc quá lâu nên app đã bỏ qua để đồng bộ tiếp. Mở ra kiểm tra, rồi bấm Thử lại nếu muốn đọc lại.</p>'+
+ el.innerHTML='<details><summary class="sumrow"><b>Email bị bỏ qua</b><span class="st warn">'+list.length+'</span></summary><p>Các email này tải quá lâu nên app bỏ qua. Bấm Mở để xem trong Gmail.</p>'+
   list.map(x=>`<div class="skip"><div><b>${esc(x.subject)}</b><small>${esc(x.from||'')}${x.ts?' · '+new Date(x.ts).toLocaleString('vi-VN'):''} · ${esc(x.why||'')}</small></div><a href="${esc(gmailLink(x.thread||x.id))}" target="_blank" rel="noopener">Mở</a></div>`).join('')+
-  '<div class="acts"><button class="btn ghost" id="skipRetry">Thử lại các email này</button><button class="btn ghost" id="skipClear">Xoá danh sách</button></div>';
+  '<div class="acts"><button class="btn ghost" id="skipRetry">Thử lại</button><button class="btn ghost" id="skipClear">Xoá danh sách</button></div></details>';
  $('#skipRetry').onclick=()=>{const ids=(meta.skipped||[]).map(x=>x.id);const s=new Set(ids);meta.seen=meta.seen.filter(x=>!s.has(x));meta.skipped=[];store.saveMeta();sync(false,true,ids)};
  $('#skipClear').onclick=()=>{meta.skipped=[];store.saveMeta();renderSkipped()};
 }
