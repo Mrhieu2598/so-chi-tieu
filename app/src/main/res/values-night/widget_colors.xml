@@ -1,7 +1,8 @@
 <resources>
-    <color name="wcard">#171C26</color>
-    <color name="wink">#EEF2F8</color>
-    <color name="wmute">#97A1B3</color>
-    <color name="wline">#232A38</color>
+    <color name="wcard">#111827</color>
+    <color name="wink">#F1F5F9</color>
+    <color name="wmute">#94A3B8</color>
+    <color name="wline">#1F2937</color>
     <color name="winc">#34D399</color>
+    <color name="wacc">#6EE7B7</color>
 </resources>

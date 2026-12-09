@@ -25,20 +25,26 @@ object Widgets {
     private const val MASK = "******"
 
     /** Amounts are hidden on the home screen until the eye is tapped. */
-    fun revealed(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("reveal", false)
+    /** Each widget kind has its own eye: tapping it shows/hides only that widget's amounts. */
+    fun revealed(ctx: Context, kind: String) =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("reveal_$kind", false)
 
-    fun toggleEye(ctx: Context) {
+    fun toggleEye(ctx: Context, kind: String) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        p.edit().putBoolean("reveal", !p.getBoolean("reveal", false)).apply()
+        p.edit().putBoolean("reveal_$kind", !p.getBoolean("reveal_$kind", false)).apply()
         refreshAll(ctx)
     }
 
-    private fun eye(ctx: Context, rv: RemoteViews) {
-        rv.setImageViewResource(R.id.w_eye, if (revealed(ctx)) R.drawable.ic_eye_off else R.drawable.ic_eye)
+    private val kinds = listOf("main", "today", "cats", "card")
+
+    private fun eye(ctx: Context, rv: RemoteViews, kind: String, tint: Int? = null) {
+        rv.setImageViewResource(R.id.w_eye, if (revealed(ctx, kind)) R.drawable.ic_eye_off else R.drawable.ic_eye)
+        if (tint != null) rv.setInt(R.id.w_eye, "setColorFilter", tint)
         rv.setOnClickPendingIntent(
             R.id.w_eye,
             PendingIntent.getBroadcast(
-                ctx, 2, Intent(ctx, SpendWidget::class.java).setAction(ACTION_EYE),
+                ctx, 10 + kinds.indexOf(kind),
+                Intent(ctx, SpendWidget::class.java).setAction(ACTION_EYE).putExtra("kind", kind),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             ),
         )
@@ -112,7 +118,7 @@ object Widgets {
             rv.setViewVisibility(R.id.w_chart, View.GONE)
         } else {
             rv.setTextViewText(R.id.w_title, o.optString("title"))
-            val show = revealed(ctx)
+            val show = revealed(ctx, "main")
             rv.setTextViewText(R.id.w_amount, if (show) o.optString("spend") else "$MASK ₫")
             rv.setTextViewText(R.id.w_today, "Hôm nay " + o.optString("todayShort") + "  ·  Thu " + o.optString("inc"))
             val cmp = o.optString("cmp")
@@ -135,7 +141,7 @@ object Widgets {
                 rv.setViewVisibility(R.id.w_chart, View.VISIBLE)
             }
         }
-        eye(ctx, rv)
+        eye(ctx, rv, "main")
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
         val refresh = PendingIntent.getBroadcast(
             ctx, 1, Intent(ctx, SpendWidget::class.java).setAction(ACTION_REFRESH),
@@ -164,13 +170,13 @@ object Widgets {
         val gap = w / n.toFloat()
         val bw = minOf(gap * 0.56f, 22 * dp)
         val r = bw / 2.4f
-        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 38 }
+        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 20 }
         val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; alpha = 190; textSize = 10 * dp; textAlign = Paint.Align.CENTER
         }
         val val_ = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 10 * dp; textAlign = Paint.Align.CENTER
+            color = 0xFF6EE7B7.toInt(); textSize = 10 * dp; textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val bottom = h - labelH
@@ -179,7 +185,7 @@ object Widgets {
             c.drawRoundRect(RectF(cx - bw / 2, bottom - area, cx + bw / 2, bottom), r, r, track)
             val bh = if (v[i] <= 0) 0f else ((area * (v[i] / max)).toFloat()).coerceIn(5 * dp, area)
             if (bh > 0) {
-                bar.alpha = if (i == n - 1) 255 else 150
+                if (i == n - 1) bar.color = 0xFF6EE7B7.toInt() else { bar.color = Color.WHITE; bar.alpha = 105 }
                 c.drawRoundRect(RectF(cx - bw / 2, bottom - bh, cx + bw / 2, bottom), r, r, bar)
             }
             if (i == n - 1) {
@@ -199,8 +205,8 @@ object Widgets {
     private fun today(ctx: Context, o: JSONObject?): RemoteViews {
         val rv = RemoteViews(ctx.packageName, R.layout.widget_today)
         rv.setTextViewText(R.id.w_today, o?.optString("today")?.ifEmpty { null } ?: "—")
-        rv.setTextViewText(R.id.w_month, if (o == null) "Mở app để đồng bộ" else o.optString("title") + ": " + (if (revealed(ctx)) o.optString("monthShort") else MASK))
-        eye(ctx, rv)
+        rv.setTextViewText(R.id.w_month, if (o == null) "Mở app để đồng bộ" else o.optString("title") + ": " + (if (revealed(ctx, "today")) o.optString("monthShort") else MASK))
+        eye(ctx, rv, "today")
         rv.setTextViewText(R.id.w_avg, if (o == null) "" else "TB/ngày " + o.optString("avg"))
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
         rv.setOnClickPendingIntent(R.id.w_add, open(ctx, "add"))
@@ -239,7 +245,8 @@ object Widgets {
             val a = dn.optJSONArray(i) ?: continue
             parts.add(a.optDouble(0, 0.0) to col(a.optString(1), Color.GRAY))
         }
-        rv.setImageViewBitmap(R.id.w_donut, donut(ctx, parts, if (revealed(ctx)) o?.optString("monthShort") ?: "" else "•••"))
+        rv.setImageViewBitmap(R.id.w_donut, donut(ctx, parts, if (revealed(ctx, "cats")) o?.optString("monthShort") ?: "" else "•••"))
+        eye(ctx, rv, "cats", ctx.getColor(R.color.wmute))
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "report"))
         return rv
     }
@@ -280,6 +287,8 @@ object Widgets {
     private fun card(ctx: Context, o: JSONObject?): RemoteViews {
         val rv = RemoteViews(ctx.packageName, R.layout.widget_card)
         val c = o?.optJSONObject("card")
+        val show = revealed(ctx, "card")
+        eye(ctx, rv, "card", ctx.getColor(R.color.wmute))
         if (c == null) {
             rv.setTextViewText(R.id.w_due, "—")
             rv.setTextViewText(R.id.w_status, "Chưa có sao kê")
@@ -298,11 +307,11 @@ object Widgets {
             rv.setTextColor(R.id.w_status, fg)
             rv.setTextViewText(R.id.w_status, c.optString("label"))
             rv.setTextViewText(R.id.w_due, c.optString("due"))
-            val amt = if (revealed(ctx)) c.optString("amount") else MASK
+            val amt = if (show) c.optString("amount") else MASK
             rv.setTextViewText(
                 R.id.w_debt,
-                if (st == "ok") "Đã trả " + (if (revealed(ctx)) c.optString("paid") else MASK)
-                else "Dư nợ ~" + amt + (if (revealed(ctx) && c.optString("paid").let { it.isNotEmpty() && it != "0" && it != "0đ" }) " · đã trả " + c.optString("paid") else ""),
+                if (st == "ok") "Đã trả " + (if (show) c.optString("paid") else MASK)
+                else "Dư nợ ~" + amt + (if (show && c.optString("paid").let { it.isNotEmpty() && it != "0" && it != "0đ" }) " · đã trả " + c.optString("paid") else ""),
             )
         }
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "home"))
@@ -349,7 +358,7 @@ class SpendWidget : BaseWidget() {
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
         if (intent.action == Widgets.ACTION_REFRESH) SyncWorker.runNow(ctx)
-        if (intent.action == Widgets.ACTION_EYE) Widgets.toggleEye(ctx)
+        if (intent.action == Widgets.ACTION_EYE) Widgets.toggleEye(ctx, intent.getStringExtra("kind") ?: "main")
     }
 
     companion object {
