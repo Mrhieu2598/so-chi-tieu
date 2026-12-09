@@ -367,7 +367,7 @@ details[open] .sumrow::after{transform:rotate(90deg)}
     <h4 class="gh">Bảo mật và widget</h4>
     <div class="card list">
       <div class="li"><span>Khoá app bằng vân tay<small id="lockMsg">Hoặc mã khoá màn hình</small></span><input type="checkbox" class="sw" id="lockChk" aria-label="Khoá app"></div>
-      <div class="li"><span>Phiên làm việc 5 phút<small>Không thao tác 5 phút thì ẩn số tiền và hỏi vân tay lại</small></span><input type="checkbox" class="sw" id="sessChk" aria-label="Phiên làm việc"></div>
+      <div class="li"><span>Phiên làm việc 1 phút<small>Không thao tác 1 phút thì ẩn số tiền và hỏi vân tay lại</small></span><input type="checkbox" class="sw" id="sessChk" aria-label="Phiên làm việc"></div>
       <div class="li col"><span>Độ đậm nền widget<b id="wAlphaV">100%</b></span><input type="range" id="wAlpha" min="0" max="100" step="5" value="100"><small class="sub">Kéo sang trái để nền trong suốt hơn, 0% là chỉ còn chữ.</small></div>
     </div>
     <div class="card" id="rulesBox" style="display:none"></div>
@@ -496,8 +496,8 @@ const EYE_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const mk=(k,v)=>reveal[k]?v:MASK;
 const revT={};
 function toggleEye(k){reveal[k]=!reveal[k];clearTimeout(revT[k]);
- // amounts stay visible for one minute only
- if(reveal[k])revT[k]=setTimeout(()=>{reveal[k]=false;k==='hero'?renderHero():renderBal()},60000);
+ // amounts stay visible for 10 seconds only
+ if(reveal[k])revT[k]=setTimeout(()=>{reveal[k]=false;k==='hero'?renderHero():renderBal()},10000);
  if(k==='hero')renderHero();else renderBal()}
 window.__sessionEnd=()=>{for(const k in reveal){reveal[k]=false;clearTimeout(revT[k])}if($('#sheet').classList.contains('on'))closeForm();catFilter=null;go('home')};
 
@@ -1285,7 +1285,7 @@ $('#dueDays').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueDay
 $('#dueBefore').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueBefore=n>0&&n<20?n:0;store.saveMeta();toast('Đã lưu')};
 $('#wAlpha').oninput=e=>{$('#wAlphaV').textContent=e.target.value+'%'};
 $('#wAlpha').onchange=e=>{meta.wAlpha=+e.target.value;store.saveMeta();pushWidget();toast('Đã đổi độ trong suốt widget')};
-$('#sessChk').onchange=e=>{if(NB&&NB.setSession)NB.setSession(e.target.checked);toast(e.target.checked?'Đã bật phiên làm việc 5 phút':'Đã tắt phiên làm việc')};
+$('#sessChk').onchange=e=>{if(NB&&NB.setSession)NB.setSession(e.target.checked);toast(e.target.checked?'Đã bật phiên làm việc 1 phút':'Đã tắt phiên làm việc')};
 $('#lockChk').onchange=async e=>{const on=e.target.checked;try{await nb('setLock',on);$('#lockMsg').textContent=on?'Đã bật khoá. App sẽ hỏi vân tay mỗi khi mở lại.':'Đã tắt khoá.'}catch(err){e.target.checked=!on;$('#lockMsg').textContent=err.code==='no_biometric'?'Máy chưa cài vân tay hoặc mã khoá màn hình.':'Chưa bật được khoá.'}};
 let wipeArm=0;
 $('#wipeBtn').onclick=async()=>{if(Date.now()-wipeArm>4000){wipeArm=Date.now();$('#wipeBtn').textContent='Bấm lần nữa để xoá hết';setTimeout(()=>$('#wipeBtn').textContent='Xoá toàn bộ dữ liệu',4000);return}

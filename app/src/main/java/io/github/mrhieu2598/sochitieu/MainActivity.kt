@@ -46,7 +46,7 @@ class MainActivity : FragmentActivity() {
             if (AppLock.session(this@MainActivity) && lockView.visibility != View.VISIBLE &&
                 SystemClock.elapsedRealtime() - lastTouch > AppLock.SESSION_MS
             ) endSession()
-            ticker.postDelayed(this, 10_000)
+            ticker.postDelayed(this, 5_000)
         }
     }
 
@@ -55,7 +55,7 @@ class MainActivity : FragmentActivity() {
         lastTouch = SystemClock.elapsedRealtime()
     }
 
-    /** No touch for 5 minutes: hide amounts, go back to the overview and ask for the fingerprint again. */
+    /** No touch for 1 minute: hide amounts, go back to the overview and ask for the fingerprint again. */
     private fun endSession() {
         lastTouch = SystemClock.elapsedRealtime()
         web.evaluateJavascript("window.__sessionEnd&&window.__sessionEnd()", null)
@@ -293,7 +293,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         inForeground = true
         ticker.removeCallbacks(tick)
-        ticker.postDelayed(tick, 10_000)
+        ticker.postDelayed(tick, 5_000)
     }
 
     override fun onPause() {

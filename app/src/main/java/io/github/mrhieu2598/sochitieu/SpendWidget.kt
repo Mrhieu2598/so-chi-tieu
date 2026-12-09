@@ -29,14 +29,14 @@ object Widgets {
     fun revealed(ctx: Context, kind: String) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("reveal_until_$kind", 0L) > System.currentTimeMillis()
 
-    /** Shows the amounts for one minute, then a worker redraws the widget hidden again. */
+    /** Shows the amounts for 10 seconds, then a worker redraws the widget hidden again. */
     fun toggleEye(ctx: Context, kind: String) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val show = !revealed(ctx, kind)
-        p.edit().putLong("reveal_until_$kind", if (show) System.currentTimeMillis() + 60_000 else 0L).apply()
+        p.edit().putLong("reveal_until_$kind", if (show) System.currentTimeMillis() + 10_000 else 0L).apply()
         if (show) {
             val req = androidx.work.OneTimeWorkRequestBuilder<WidgetHideWorker>()
-                .setInitialDelay(61, java.util.concurrent.TimeUnit.SECONDS).build()
+                .setInitialDelay(11, java.util.concurrent.TimeUnit.SECONDS).build()
             androidx.work.WorkManager.getInstance(ctx)
                 .enqueueUniqueWork("widget_hide_$kind", androidx.work.ExistingWorkPolicy.REPLACE, req)
         }

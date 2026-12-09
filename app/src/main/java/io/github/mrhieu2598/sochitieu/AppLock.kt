@@ -28,7 +28,7 @@ object AppLock {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("session", on).apply()
     }
 
-    const val SESSION_MS = 5 * 60_000L
+    const val SESSION_MS = 60_000L
 
     fun available(ctx: Context): Boolean =
         BiometricManager.from(ctx).canAuthenticate(AUTH) == BiometricManager.BIOMETRIC_SUCCESS
