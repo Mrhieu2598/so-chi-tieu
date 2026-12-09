@@ -124,6 +124,7 @@ object Widgets {
             val cmp = o.optString("cmp")
             rv.setTextViewText(R.id.w_cmp, cmp)
             rv.setViewVisibility(R.id.w_cmp, if (cmp.isEmpty()) View.GONE else View.VISIBLE)
+            rv.setInt(R.id.w_cmp, "setBackgroundResource", if (o.optBoolean("cmpUp")) R.drawable.chip_up else R.drawable.chip_down)
             val bal = listOfNotNull(
                 o.optString("bal").ifEmpty { null }?.let { "Số dư VCB " + (if (show) it else MASK) },
                 o.optString("debt").ifEmpty { null }?.let { "Nợ thẻ " + (if (show) it else MASK) },
@@ -170,14 +171,17 @@ object Widgets {
         val gap = w / n.toFloat()
         val bw = minOf(gap * 0.56f, 22 * dp)
         val r = bw / 2.4f
-        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 20 }
-        val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 26 }
+        val bar = Paint(Paint.ANTI_ALIAS_FLAG)
+        val shadow = 0x80000000.toInt()
         val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; alpha = 190; textSize = 10 * dp; textAlign = Paint.Align.CENTER
+            color = Color.WHITE; textSize = 10 * dp; textAlign = Paint.Align.CENTER
+            setShadowLayer(3 * dp, 0f, dp, shadow)
         }
         val val_ = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF6EE7B7.toInt(); textSize = 10 * dp; textAlign = Paint.Align.CENTER
+            color = 0xFFFDE68A.toInt(); textSize = 11 * dp; textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setShadowLayer(3 * dp, 0f, dp, shadow)
         }
         val bottom = h - labelH
         for (i in 0 until n) {
@@ -185,11 +189,15 @@ object Widgets {
             c.drawRoundRect(RectF(cx - bw / 2, bottom - area, cx + bw / 2, bottom), r, r, track)
             val bh = if (v[i] <= 0) 0f else ((area * (v[i] / max)).toFloat()).coerceIn(5 * dp, area)
             if (bh > 0) {
-                if (i == n - 1) bar.color = 0xFF6EE7B7.toInt() else { bar.color = Color.WHITE; bar.alpha = 105 }
+                val top = bottom - bh
+                bar.shader = if (i == n - 1)
+                    android.graphics.LinearGradient(0f, top, 0f, bottom, 0xFFFBBF24.toInt(), 0xFFF97316.toInt(), android.graphics.Shader.TileMode.CLAMP)
+                else
+                    android.graphics.LinearGradient(0f, top, 0f, bottom, 0xFF5EEAD4.toInt(), 0xFF38BDF8.toInt(), android.graphics.Shader.TileMode.CLAMP)
                 c.drawRoundRect(RectF(cx - bw / 2, bottom - bh, cx + bw / 2, bottom), r, r, bar)
             }
             if (i == n - 1) {
-                txt.alpha = 255; txt.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                txt.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); txt.color = 0xFFFDE68A.toInt()
                 if (v[i] > 0 && todayLabel.isNotEmpty()) {
                     val ty = (bottom - bh - 4 * dp).coerceAtLeast(val_.textSize)
                     val tx = cx.coerceAtMost(w - val_.measureText(todayLabel) / 2 - 1 * dp)

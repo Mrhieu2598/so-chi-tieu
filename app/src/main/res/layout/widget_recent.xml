@@ -10,7 +10,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_vertical" android:orientation="horizontal">
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="Giao dịch gần đây" android:textColor="@color/wink" android:textSize="14sp"
+            android:text="Giao dịch gần đây" android:textColor="@color/wtitle" android:textSize="14sp"
             android:fontFamily="sans-serif-medium" />
         <ImageView android:id="@+id/w_add" android:layout_width="30dp" android:layout_height="30dp"
             android:background="@drawable/widget_add_bg" android:contentDescription="Thêm giao dịch"
