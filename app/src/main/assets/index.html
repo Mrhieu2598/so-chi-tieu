@@ -295,6 +295,13 @@ details[open] .sumrow::after{transform:rotate(90deg)}
       <p>Với thẻ HSBC, app tự so dư nợ giữa hai email quẹt thẻ: dư nợ giảm nhiều hơn mức giải thích được thì ghi là tiền trả nợ thẻ hoặc hoàn tiền.</p>
     </div>
     <div class="card">
+      <h3 style="display:flex;justify-content:space-between;gap:8px;align-items:center">Thông báo ngân hàng<span id="nStatus"></span></h3>
+      <p>App đọc thông báo biến động số dư của app Vietcombank (hoặc SMS từ Vietcombank) để ghi cả tiền vào lẫn tiền ra, kể cả khoản không có biên lai email. Khoản trùng với biên lai email sẽ được gộp lại. App chỉ lưu thông báo có chữ VCB/Vietcombank.</p>
+      <div class="acts"><button class="btn" id="nBtn">Cấp quyền đọc thông báo</button></div>
+      <p class="hint">Nhớ bật thông báo biến động số dư trong app VCB Digibank. Nếu Android báo "Cài đặt bị hạn chế": vào Cài đặt › Ứng dụng › Sổ chi tiêu › ⋮ › Cho phép cài đặt hạn chế, rồi bấm lại nút trên.</p>
+      <div id="nLog"></div>
+    </div>
+    <div class="card">
       <h3>Bảo mật và nhắc nhở</h3>
       <label class="chk"><input type="checkbox" id="lockChk"> Khoá app bằng vân tay hoặc mã máy</label>
       <label class="chk"><input type="checkbox" id="notiChk"> Thông báo hạn trả thẻ HSBC và báo cáo đầu tháng</label>
@@ -375,7 +382,7 @@ const RULES=[
  [/evn|tien dien|tien nuoc|viettel|vnpt|fpt telecom|mobifone|vinaphone|google|apple\.com|icloud|microsoft|openai|anthropic|claude/,'hd'],
  [/nha thuoc|long chau|pharmacity|an khang|benh vien|hospital|clinic|nha khoa|dental/,'sk']
 ];
-const RULE_KINDS=new Set(['vcb','hsbc','generic','manual']);
+const RULE_KINDS=new Set(['vcb','hsbc','generic','manual','notif']);
 const ruleKey=t=>{const k=plain(t.merchant||t.name||'').replace(/\d+/g,' ').replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();return k.length>=3?k.slice(0,48):''};
 function applyRule(t){if(!RULE_KINDS.has(t.kind))return false;const k=ruleKey(t);const r=k&&meta.rules&&meta.rules[k];if(!r)return false;t.type=r.type;t.cat=r.cat;return true}
 const guessCat=(text,type)=>{if(type==='income')return 'nt';if(type==='transfer')return 'nb';const p=plain(text);for(const [re,c] of RULES)if(re.test(p))return c;return 'kh'};
@@ -465,6 +472,54 @@ function renderReport(){
  <div class="sec"><h2>Chi nhiều nhất ở đâu</h2><div class="top5">${places.map(([k,o],ix)=>`<div><b style="background:${ccol(o.c)}22;color:${ccol(o.c)}">${ix+1}</b><span>${esc(k)}<small>${o.n} lần</small></span><em>${short(o.v)}</em></div>`).join('')||'<p class="hint">Chưa có dữ liệu.</p>'}</div></div>
  <div class="sec plain"><h2>5 khoản chi lớn nhất</h2></div><div id="repBig" class="list-card">${a.big.slice(0,5).map(rowHtml).join('')}</div>`;
  bindRows($('#repBig'));
+}
+
+/* ---------- bank app / SMS notifications (Vietcombank) ---------- */
+const NUM='(\\d{1,3}(?:[.,]\\d{3})+|\\d+)';
+function parseNotif(n){
+ const t=((n.title||'')+' \n '+(n.text||'')).replace(/\s+/g,' ').trim();const pt=plain(t);
+ if(!/\bvcb\b|vietcombank/.test(pt)&&!/^com\.vcb/i.test(n.pkg||''))return null;
+ const am=new RegExp('(?:^|[\\s:(])([+-])\\s?'+NUM+'\\s*(?:VND|VNĐ|đ)','i').exec(t);if(!am)return null;
+ let bal=null;const re=new RegExp('(?:Số dư|So du|SD)[^\\d+-]{0,12}'+NUM+'\\s*(?:VND|VNĐ|đ)','gi');let m;
+ while((m=re.exec(t)))if(m.index>am.index)bal=num(m[1]);
+ const tm=/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t);
+ const ts=tm?+new Date(+tm[3],tm[2]-1,+tm[1],+tm[4],+tm[5],+(tm[6]||0)):(+n.ts||Date.now());
+ const desc=((/\bRef\b\s*[:.]?\s*(.+)$/i.exec(t)||/(?:\bND\b|Nội dung|Noi dung)\s*[:.]?\s*(.+)$/i.exec(t)||[])[1]||'').replace(/^MBVCB\.\d+\.(\d+\.)?/,'').trim();
+ return {sign:am[1],amount:num(am[2]),bal,ts,desc};
+}
+function applyNotif(p){
+ const id='ntf_'+p.ts+'_'+p.sign+p.amount;
+ if(txns[id])return 'trùng';
+ if(p.bal!=null){meta.anchors=(meta.anchors||[]).concat({acc:'Vietcombank',bal:p.bal,ts:p.ts,src:'notif'}).slice(-120)}
+ if(p.sign==='-'){
+  const em=live().find(t=>t.kind==='vcb'&&!t.notifId&&t.amount===p.amount&&Math.abs(t.ts-p.ts)<30*60e3);
+  if(em){em.notifId=id;if(p.bal!=null)em.bal=p.bal;store.put(em);return 'khớp biên lai email'}
+ }
+ const d=p.desc;const pd=plain(d);let type,cat;
+ if(p.sign==='+'){type='income';cat=/hoan tien|refund|hoan tra/.test(pd)?'ho':/luong|salary/.test(pd)?'lu':'nt'}
+ else if(/hsbc|the tin dung|credit card/.test(pd)){type='transfer';cat='tt'}
+ else{type='expense';const g=guessCat(d,'expense');cat=g==='kh'?'ck':g}
+ const t={id,source:'notif',kind:'notif',type,cat,amount:p.amount,ts:p.ts,acc:'Vietcombank',created:Date.now(),
+  name:(p.sign==='+'?'Nhận tiền':'Chi')+(d?' · '+shorten(d):' (VCB)'),note:d,merchant:d,bal:p.bal,
+  detail:'Từ thông báo Vietcombank'+(p.bal!=null?' · số dư sau GD '+nf.format(p.bal)+' ₫':'')};
+ if(applyRule(t))t.ruled=true;
+ txns[id]=t;store.put(t);return (p.sign==='+'?'+':'−')+nf.format(p.amount)+' ₫';
+}
+function ingestNotifs(){
+ if(!NB||!NB.takeNotifs)return 0;let arr=[];try{arr=JSON.parse(NB.takeNotifs()||'[]')}catch(e){return 0}
+ if(!arr.length)return 0;if(demo){demo=false;txns={}}
+ let n=0;meta.nlog=meta.nlog||[];
+ for(const x of arr.sort((a,b)=>a.ts-b.ts)){let res='bỏ qua (không đọc được số tiền)';
+  try{const p=parseNotif(x);if(p){res=applyNotif(p);n++}}catch(e){res='lỗi: '+e.message}
+  meta.nlog.push({ts:+x.ts||Date.now(),text:String((x.title||'')+' · '+(x.text||'')).slice(0,220),res})}
+ meta.nlog=meta.nlog.slice(-20);store.saveMeta();store.flush();if(!BG)render();return n;
+}
+function renderNotifBox(){
+ const ok=!!(NB&&NB.notifAccess&&NB.notifAccess());
+ $('#nStatus').innerHTML=ok?'<span class="st ok">Đã cấp quyền</span>':'<span class="st warn">Chưa cấp quyền</span>';
+ $('#nBtn').textContent=ok?'Mở cài đặt quyền':'Cấp quyền đọc thông báo';
+ const L=(meta.nlog||[]).slice().reverse();
+ $('#nLog').innerHTML=L.length?`<details><summary class="sumrow"><span>Thông báo đã đọc</span><span class="st">${L.length}</span></summary>${L.map(x=>`<div class="skip"><div><b>${esc(x.res)}</b><small>${esc(new Date(x.ts).toLocaleString('vi-VN'))} · ${esc(x.text)}</small></div></div>`).join('')}</details>`:'';
 }
 
 /* ---------- home-screen widget ---------- */
@@ -713,12 +768,12 @@ function rowHtml(t){
  const c=CAT[t.cat]||{name:'Khác',ab:'…'};const d=new Date(t.ts);
  const cls=t.cancelled||t.excluded?'x':t.type==='income'?'in':'';
  const sign=t.type==='income'?'+':t.type==='transfer'?'':'−';
- let tags='';if(t.source==='mail')tags+='<span class="tag m">Mail</span>';if(t.edited)tags+='<span class="tag">Đã sửa</span>';if(t.dupOf)tags+='<span class="tag">Trùng đơn</span>';if(t.cancelled)tags+='<span class="tag">Đã huỷ</span>';if(t.kind==='infer')tags+='<span class="tag">Suy ra</span>';else if(t.review)tags+='<span class="tag">Cần xem</span>';
+ let tags='';if(t.source==='mail')tags+='<span class="tag m">Mail</span>';if(t.source==='notif')tags+='<span class="tag m">Thông báo</span>';if(t.edited)tags+='<span class="tag">Đã sửa</span>';if(t.dupOf)tags+='<span class="tag">Trùng đơn</span>';if(t.cancelled)tags+='<span class="tag">Đã huỷ</span>';if(t.kind==='infer')tags+='<span class="tag">Suy ra</span>';else if(t.review)tags+='<span class="tag">Cần xem</span>';
  return `<button class="row" data-id="${esc(t.id)}"><span class="av" style="background:${ccol(t.cat)}22;color:${ccol(t.cat)}">${esc(c.ab)}</span><span><div class="t">${esc(t.name||c.name)}${tags}</div><div class="s">${esc(c.name)} · ${esc(t.acc||'')} · ${pad(d.getHours())}:${pad(d.getMinutes())}</div></span><span class="amt ${cls}">${sign}${esc(nf.format(t.amount))}</span></button>`;
 }
 function bindRows(root){for(const r of root.querySelectorAll('.row'))r.onclick=()=>openForm(txns[r.dataset.id])}
 
-const FL=[['all','Tất cả'],['expense','Chi'],['income','Thu'],['transfer','Chuyển'],['mail','Từ email'],['manual','Tự thêm'],['edited','Đã sửa'],['review','Cần xem'],['infer','Suy ra']];
+const FL=[['all','Tất cả'],['expense','Chi'],['income','Thu'],['transfer','Chuyển'],['mail','Từ email'],['notif','Thông báo'],['manual','Tự thêm'],['edited','Đã sửa'],['review','Cần xem'],['infer','Suy ra']];
 function renderList(){
  $('#flt').innerHTML=(catFilter?`<button class="chip" aria-pressed="true" data-f="__cat">${esc(CAT[catFilter]?.name||'')} ✕</button>`:'')+FL.map(([k,l])=>`<button class="chip" data-f="${k}" aria-pressed="${!catFilter&&filt===k}">${l}</button>`).join('');
  for(const c of document.querySelectorAll('#flt .chip'))c.onclick=()=>{if(c.dataset.f==='__cat')catFilter=null;else{filt=c.dataset.f;catFilter=null}renderList()};
@@ -726,7 +781,7 @@ function renderList(){
  let rows=live().filter(t=>inMonth(t,cur));
  if(catFilter)rows=rows.filter(t=>t.cat===catFilter&&counts(t));
  else if(['expense','income','transfer'].includes(filt))rows=rows.filter(t=>t.type===filt);
- else if(filt==='mail'||filt==='manual')rows=rows.filter(t=>t.source===filt);
+ else if(filt==='mail'||filt==='manual'||filt==='notif')rows=rows.filter(t=>t.source===filt);
  else if(filt==='edited')rows=rows.filter(t=>t.edited);
  else if(filt==='infer')rows=rows.filter(t=>t.kind==='infer');
  else if(filt==='review')rows=rows.filter(t=>t.review||t.dupOf);
@@ -740,7 +795,7 @@ function renderList(){
  $('#list').innerHTML=h;bindRows($('#list'));
 }
 function renderMail(){
- renderSkipped();renderRules();
+ renderSkipped();renderRules();renderNotifBox();
  $('#notiChk').checked=meta.notify!==false;$('#dueDays').value=meta.dueDays||'';$('#dueBefore').value=meta.dueBefore||'';
  $('#lockChk').checked=!!(NB&&NB.getLock&&NB.getLock());
  const la=(meta.anchors||[]).slice(-1)[0];if(la&&!$('#rMsg').textContent)$('#rMsg').textContent='Mốc gần nhất: '+la.acc+' '+nf.format(la.bal)+' ₫ lúc '+new Date(la.ts).toLocaleString('vi-VN');
@@ -1016,7 +1071,8 @@ async function sync(full,interactive=true,onlyIds=null){
    if(p.cancel){const ex=txns[p.cancel];if(ex&&!ex.cancelled){ex.cancelled=true;store.put(ex);canc++;log('Đơn đã huỷ: '+(ex.name||p.cancel))}else if(!ex){txns[p.cancel]={id:p.cancel,deleted:true,cancelled:true,source:'mail',kind:'cancel',ts:p.ts,amount:0};store.put(txns[p.cancel])}meta.seen.push(p.msgId);return}
    const id=p.key;const ex=txns[id];
    if(ex&&!(ex.kind==='cancel'&&ex.deleted)){dup++;meta.seen.push(p.msgId);return}
-   const t=Object.assign({id,created:Date.now()},p,ex?{cancelled:true}:{});delete t.key;applyRule(t);txns[id]=t;store.put(t);added++;
+   const t=Object.assign({id,created:Date.now()},p,ex?{cancelled:true}:{});delete t.key;applyRule(t);
+   if(t.kind==='vcb'){const n=live().find(x=>x.kind==='notif'&&x.type!=='income'&&!x.edited&&x.amount===t.amount&&Math.abs(x.ts-t.ts)<30*60e3);if(n){delete txns[n.id];t.notifId=n.id;if(n.bal!=null)t.bal=n.bal;if(n.cat!==t.cat&&n.ruled){t.cat=n.cat;t.type=n.type}}}txns[id]=t;store.put(t);added++;
    log('+ '+(t.type==='income'?'+':'−')+nf.format(t.amount)+' ₫ · '+t.name+(t.cancelled?' (đã huỷ)':''));
   };
   const BATCH=20;
@@ -1059,7 +1115,7 @@ $('#qrySave').onclick=()=>{meta.q=$('#qry').value.trim()||DEFAULT_Q;store.saveMe
 $('#qryReset').onclick=()=>{meta.q=DEFAULT_Q;$('#qry').value=DEFAULT_Q;store.saveMeta()};
 $('#auto').onchange=e=>{meta.auto=e.target.checked;store.saveMeta();if(NB&&NB.setAutoSync)NB.setAutoSync(meta.auto)};
 $('#csvBtn').onclick=async()=>{
- const rows=[['Ngày','Loại','Danh mục','Số tiền','Tên','Tài khoản','Ghi chú','Nguồn','Tính thống kê']].concat(live().filter(t=>t.amount).sort((a,b)=>a.ts-b.ts).map(t=>{const d=new Date(t.ts);return [dayKey(d)+' '+pad(d.getHours())+':'+pad(d.getMinutes()),{expense:'Chi',income:'Thu',transfer:'Chuyển'}[t.type],CAT[t.cat]?.name||'',t.amount,t.name||'',t.acc||'',t.note||'',t.source==='mail'?'Email':'Tự thêm',counts(t)?'Có':'Không']}));
+ const rows=[['Ngày','Loại','Danh mục','Số tiền','Tên','Tài khoản','Ghi chú','Nguồn','Tính thống kê']].concat(live().filter(t=>t.amount).sort((a,b)=>a.ts-b.ts).map(t=>{const d=new Date(t.ts);return [dayKey(d)+' '+pad(d.getHours())+':'+pad(d.getMinutes()),{expense:'Chi',income:'Thu',transfer:'Chuyển'}[t.type],CAT[t.cat]?.name||'',t.amount,t.name||'',t.acc||'',t.note||'',t.source==='mail'?'Email':t.source==='notif'?'Thông báo':'Tự thêm',counts(t)?'Có':'Không']}));
  const csv=rows.map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(',')).join('\n');
  try{await nb('saveFile','so-chi-tieu-'+dayKey(new Date())+'.csv','text/csv','\ufeff'+csv);toast('Đã lưu '+(rows.length-1)+' dòng CSV')}catch(e){if(e.code!=='canceled')toast('Không lưu được file')}
 };
@@ -1077,6 +1133,7 @@ function renderRules(){
  for(const b of el.querySelectorAll('button[data-k]'))b.onclick=()=>{delete meta.rules[b.dataset.k];store.saveMeta();renderRules()};
 }
 $('#repBtn').onclick=()=>go('report');
+$('#nBtn').onclick=()=>{if(NB&&NB.openNotifAccess)NB.openNotifAccess();else toast('Chỉ có trên app Android')};
 window.__go=v=>{if(['home','list','mail','report'].includes(v))go(v)};
 $('#repBack').onclick=()=>go('home');
 $('#notiChk').onchange=async e=>{meta.notify=e.target.checked;if(meta.notify){try{await nb('requestNotifications')}catch(err){meta.notify=false;e.target.checked=false;toast('Chưa được cấp quyền thông báo')}}store.saveMeta()};
@@ -1091,7 +1148,7 @@ $('#wipeBtn').onclick=async()=>{if(Date.now()-wipeArm>4000){wipeArm=Date.now();$
 window.__back=()=>{if($('#sheet').classList.contains('on')){closeForm();return true}if(view!=='home'){catFilter=null;go('home');return true}return false};
 
 /* ---------- boot ---------- */
-const BG=location.hash==='#bg';
+const BG=location.hash==='#bg'||location.hash==='#bgn';const BG_SYNC=location.hash==='#bg';
 const startV={'#giao-dich':'list','#gmail':'mail'}[location.hash]||'home';
 txns=demoData();demo=true;go(startV);
 store.init().then(()=>{
@@ -1100,10 +1157,11 @@ store.init().then(()=>{
  else if(store.kind!=='none'&&!real.length){/* still showing demo until first sync or entry */}
  render();
  if(BG){
-  (async()=>{try{if(!demo&&meta.auto!==false&&meta.lastSync)await sync(false,false)}finally{store.flush();if(NB&&NB.bgDone)NB.bgDone()}})();
+  (async()=>{try{ingestNotifs();if(BG_SYNC&&!demo&&meta.auto!==false&&meta.lastSync)await sync(false,false)}finally{store.flush();if(NB&&NB.bgDone)NB.bgDone()}})();
   return;
  }
  if(NB&&NB.setAutoSync)NB.setAutoSync(meta.auto!==false);
+ ingestNotifs();setInterval(()=>{if(!document.hidden&&!syncing)ingestNotifs()},15000);
  if(NB&&NB.startView){const sv=NB.startView();if(sv)window.__go(sv)}
  pushWidget();
  if(!demo&&meta.auto!==false&&meta.lastSync&&Date.now()-meta.lastSync>36e5)sync(false,false);
@@ -1111,6 +1169,7 @@ store.init().then(()=>{
 /* background sync may have written new data while the app was hidden */
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden||syncing||store._t||BG)return;
+ setTimeout(()=>{if(!syncing)ingestNotifs();if(view==='mail')renderNotifBox()},300);
  const v=store.readLocal();if(!v||!v.txns)return;
  if((v.meta&&v.meta.lastSync||0)>(meta.lastSync||0)){txns=v.txns;meta=Object.assign({},meta,v.meta);demo=false;render()}
 });

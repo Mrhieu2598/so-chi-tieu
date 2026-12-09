@@ -281,6 +281,31 @@ class Bridge(
         main.post { h.setLock(id, on) }
     }
 
+    /** Bank notifications collected since the last call (JSON array); the queue is emptied. */
+    @JavascriptInterface
+    fun takeNotifs(): String = NotifStore.take(ctx.applicationContext)
+
+    @JavascriptInterface
+    fun notifAccess(): Boolean =
+        androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+
+    @JavascriptInterface
+    fun openNotifAccess() {
+        main.post {
+            val cn = android.content.ComponentName(ctx, BankNotifService::class.java)
+            val detail = android.content.Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS")
+                .putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME", cn.flattenToString())
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            val list = android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 30) ctx.startActivity(detail) else ctx.startActivity(list)
+            } catch (_: Exception) {
+                try { ctx.startActivity(list) } catch (_: Exception) {}
+            }
+        }
+    }
+
     /** A screen the app was opened for (for example "report" from a notification). */
     @JavascriptInterface
     fun startView(): String = host?.consumeStartView() ?: ""

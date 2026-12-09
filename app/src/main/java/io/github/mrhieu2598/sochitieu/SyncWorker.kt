@@ -35,7 +35,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                 val b = Bridge(applicationContext, w, null) { done.countDown() }
                 w.addJavascriptInterface(b, "AndroidBridge")
                 w.resumeTimers()
-                w.loadUrl(Pages.START_URL + "#bg")
+                w.loadUrl(Pages.START_URL + (if (inputData.getString("mode") == "ingest") "#bgn" else "#bg"))
                 web = w
                 bridge = b
             } catch (e: Throwable) {
@@ -69,6 +69,15 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             } else {
                 wm.cancelUniqueWork(PERIODIC)
             }
+        }
+
+        /** A bank notification arrived: turn it into a transaction soon (batched). */
+        fun ingestSoon(ctx: Context) {
+            val req = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setInputData(androidx.work.workDataOf("mode" to "ingest"))
+                .setInitialDelay(20, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("notif-ingest", ExistingWorkPolicy.KEEP, req)
         }
 
         fun runNow(ctx: Context) {
