@@ -11,104 +11,317 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
 
-/** Home-screen widget: this month's spend, today, income and the last 7 days. */
-class SpendWidget : AppWidgetProvider() {
+/** Shared data + helpers for every home-screen widget. JS pushes one JSON blob; each widget renders a part. */
+object Widgets {
+    private const val PREFS = "widget"
+    private const val KEY = "data"
+    const val ACTION_REFRESH = "io.github.mrhieu2598.sochitieu.WIDGET_REFRESH"
 
-    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        for (id in ids) mgr.updateAppWidget(id, build(ctx))
+    private val providers = listOf(
+        SpendWidget::class.java, TodayWidget::class.java, CategoryWidget::class.java,
+        CardWidget::class.java, RecentWidget::class.java, QuickAddWidget::class.java,
+    )
+
+    fun save(ctx: Context, json: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json).apply()
+        refreshAll(ctx)
     }
 
+    fun data(ctx: Context): JSONObject? = try {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)?.let { JSONObject(it) }
+    } catch (_: Exception) { null }
+
+    fun refreshAll(ctx: Context) {
+        val mgr = AppWidgetManager.getInstance(ctx)
+        for (p in providers) {
+            val ids = mgr.getAppWidgetIds(ComponentName(ctx, p))
+            if (ids.isEmpty()) continue
+            val rv = build(ctx, p) ?: continue
+            for (id in ids) mgr.updateAppWidget(id, rv)
+        }
+    }
+
+    fun build(ctx: Context, p: Class<*>): RemoteViews? = try {
+        val d = data(ctx)
+        when (p) {
+            SpendWidget::class.java -> spend(ctx, d)
+            TodayWidget::class.java -> today(ctx, d)
+            CategoryWidget::class.java -> cats(ctx, d)
+            CardWidget::class.java -> card(ctx, d)
+            RecentWidget::class.java -> recent(ctx, d)
+            QuickAddWidget::class.java -> RemoteViews(ctx.packageName, R.layout.widget_add).also {
+                it.setOnClickPendingIntent(R.id.w_root, open(ctx, "add"))
+                it.setOnClickPendingIntent(R.id.w_add, open(ctx, "add"))
+            }
+            else -> null
+        }
+    } catch (_: Exception) { null }
+
+    fun open(ctx: Context, view: String): PendingIntent {
+        val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (view.isNotEmpty()) i.putExtra("view", view)
+        return PendingIntent.getActivity(
+            ctx, 100 + view.hashCode() and 0xffff, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun dp(ctx: Context) = ctx.resources.displayMetrics.density
+
+    // ---------- main widget ----------
+    private fun spend(ctx: Context, o: JSONObject?): RemoteViews {
+        val rv = RemoteViews(ctx.packageName, R.layout.widget_spend)
+        if (o == null) {
+            rv.setTextViewText(R.id.w_title, ctx.getString(R.string.app_name))
+            rv.setTextViewText(R.id.w_amount, "—")
+            rv.setTextViewText(R.id.w_today, "Mở app để đồng bộ Gmail")
+            rv.setViewVisibility(R.id.w_cmp, View.GONE)
+            rv.setViewVisibility(R.id.w_chart, View.GONE)
+        } else {
+            rv.setTextViewText(R.id.w_title, o.optString("title"))
+            rv.setTextViewText(R.id.w_amount, o.optString("spend"))
+            rv.setTextViewText(R.id.w_today, "Hôm nay " + o.optString("todayShort") + "  ·  Thu " + o.optString("inc"))
+            val cmp = o.optString("cmp")
+            rv.setTextViewText(R.id.w_cmp, cmp)
+            rv.setViewVisibility(R.id.w_cmp, if (cmp.isEmpty()) View.GONE else View.VISIBLE)
+            val s = o.optString("synced")
+            rv.setTextViewText(R.id.w_synced, if (s.isEmpty()) "" else "↻ $s")
+            val d = o.optJSONArray("days")
+            val l = o.optJSONArray("labels")
+            if (d != null && d.length() > 0) {
+                val days = DoubleArray(d.length()) { d.optDouble(it, 0.0) }
+                val labels = Array(d.length()) { l?.optString(it) ?: "" }
+                rv.setImageViewBitmap(R.id.w_chart, bars(ctx, days, labels, o.optString("todayShort")))
+                rv.setViewVisibility(R.id.w_chart, View.VISIBLE)
+            }
+        }
+        rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
+        val refresh = PendingIntent.getBroadcast(
+            ctx, 1, Intent(ctx, SpendWidget::class.java).setAction(ACTION_REFRESH),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        rv.setOnClickPendingIntent(R.id.w_refresh, refresh)
+        return rv
+    }
+
+    /** Rounded white bars on the gradient with a soft track; today solid with its amount on top. */
+    private fun bars(ctx: Context, v: DoubleArray, labels: Array<String>, todayLabel: String): Bitmap {
+        val dp = dp(ctx)
+        val w = (300 * dp).toInt()
+        val h = (84 * dp).toInt()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val n = v.size
+        // cap the scale so one big day doesn't flatten the rest
+        val sorted = v.sorted()
+        val p80 = sorted[((n - 1) * 0.8).toInt()]
+        val avg = v.average()
+        val max = maxOf(minOf(sorted.last(), maxOf(p80 * 1.6, avg * 1.5)), 1.0)
+        val labelH = 14 * dp
+        val topH = 14 * dp
+        val area = h - labelH - topH - 2 * dp
+        val gap = w / n.toFloat()
+        val bw = minOf(gap * 0.56f, 22 * dp)
+        val r = bw / 2.4f
+        val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 38 }
+        val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; alpha = 190; textSize = 10 * dp; textAlign = Paint.Align.CENTER
+        }
+        val val_ = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 10 * dp; textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bottom = h - labelH
+        for (i in 0 until n) {
+            val cx = gap * i + gap / 2
+            c.drawRoundRect(RectF(cx - bw / 2, bottom - area, cx + bw / 2, bottom), r, r, track)
+            val bh = if (v[i] <= 0) 0f else ((area * (v[i] / max)).toFloat()).coerceIn(5 * dp, area)
+            if (bh > 0) {
+                bar.alpha = if (i == n - 1) 255 else 150
+                c.drawRoundRect(RectF(cx - bw / 2, bottom - bh, cx + bw / 2, bottom), r, r, bar)
+            }
+            if (i == n - 1) {
+                txt.alpha = 255; txt.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                if (v[i] > 0 && todayLabel.isNotEmpty()) {
+                    val ty = (bottom - bh - 4 * dp).coerceAtLeast(val_.textSize)
+                    val tx = cx.coerceAtMost(w - val_.measureText(todayLabel) / 2 - 1 * dp)
+                    c.drawText(todayLabel, tx, ty, val_)
+                }
+            }
+            c.drawText(labels.getOrElse(i) { "" }, cx, h - 2 * dp, txt)
+        }
+        return bmp
+    }
+
+    // ---------- today ----------
+    private fun today(ctx: Context, o: JSONObject?): RemoteViews {
+        val rv = RemoteViews(ctx.packageName, R.layout.widget_today)
+        rv.setTextViewText(R.id.w_today, o?.optString("today")?.ifEmpty { null } ?: "—")
+        rv.setTextViewText(R.id.w_month, if (o == null) "Mở app để đồng bộ" else o.optString("title") + ": " + o.optString("monthShort"))
+        rv.setTextViewText(R.id.w_avg, if (o == null) "" else "TB/ngày " + o.optString("avg"))
+        rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
+        rv.setOnClickPendingIntent(R.id.w_add, open(ctx, "add"))
+        return rv
+    }
+
+    // ---------- categories ----------
+    private val catRows = arrayOf(
+        intArrayOf(R.id.w_c1, R.id.w_c1_dot, R.id.w_c1_name, R.id.w_c1_val),
+        intArrayOf(R.id.w_c2, R.id.w_c2_dot, R.id.w_c2_name, R.id.w_c2_val),
+        intArrayOf(R.id.w_c3, R.id.w_c3_dot, R.id.w_c3_name, R.id.w_c3_val),
+        intArrayOf(R.id.w_c4, R.id.w_c4_dot, R.id.w_c4_name, R.id.w_c4_val),
+    )
+
+    private fun col(s: String, def: Int) = try { Color.parseColor(s) } catch (_: Exception) { def }
+
+    private fun cats(ctx: Context, o: JSONObject?): RemoteViews {
+        val rv = RemoteViews(ctx.packageName, R.layout.widget_cats)
+        rv.setTextViewText(R.id.w_title, "Danh mục · " + (o?.optString("title") ?: ""))
+        val cs = o?.optJSONArray("cats")
+        for ((i, ids) in catRows.withIndex()) {
+            val c = cs?.optJSONObject(i)
+            if (c == null) {
+                rv.setViewVisibility(ids[0], if (i == 0) View.VISIBLE else View.GONE)
+                if (i == 0) { rv.setTextViewText(ids[2], "Chưa có chi tiêu"); rv.setTextViewText(ids[3], "") }
+                continue
+            }
+            rv.setViewVisibility(ids[0], View.VISIBLE)
+            rv.setTextColor(ids[1], col(c.optString("c"), Color.GRAY))
+            rv.setTextViewText(ids[2], c.optString("n"))
+            rv.setTextViewText(ids[3], c.optString("v") + "  " + c.optInt("p") + "%")
+        }
+        val dn = o?.optJSONArray("donut")
+        val parts = ArrayList<Pair<Double, Int>>()
+        if (dn != null) for (i in 0 until dn.length()) {
+            val a = dn.optJSONArray(i) ?: continue
+            parts.add(a.optDouble(0, 0.0) to col(a.optString(1), Color.GRAY))
+        }
+        rv.setImageViewBitmap(R.id.w_donut, donut(ctx, parts, o?.optString("monthShort") ?: ""))
+        rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "report"))
+        return rv
+    }
+
+    private fun donut(ctx: Context, parts: List<Pair<Double, Int>>, center: String): Bitmap {
+        val dp = dp(ctx)
+        val s = (88 * dp).toInt()
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val sw = 11 * dp
+        val rect = RectF(sw / 2 + dp, sw / 2 + dp, s - sw / 2 - dp, s - sw / 2 - dp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw }
+        val total = parts.sumOf { it.first }
+        if (total <= 0) {
+            p.color = ctx.getColor(R.color.wline); c.drawArc(rect, 0f, 360f, false, p)
+        } else {
+            var a = -90f
+            val gapDeg = if (parts.size > 1) 2f else 0f
+            for ((v, colr) in parts) {
+                val sweep = (v / total * 360).toFloat()
+                if (sweep <= 0f) continue
+                p.color = colr
+                c.drawArc(rect, a + gapDeg / 2, (sweep - gapDeg).coerceAtLeast(0.8f), false, p)
+                a += sweep
+            }
+        }
+        val t = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ctx.getColor(R.color.wink); textAlign = Paint.Align.CENTER; textSize = 13 * dp
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        c.drawText(center, s / 2f, s / 2f + 2 * dp, t)
+        t.typeface = Typeface.DEFAULT; t.textSize = 9 * dp; t.color = ctx.getColor(R.color.wmute)
+        c.drawText("đã chi", s / 2f, s / 2f + 13 * dp, t)
+        return bmp
+    }
+
+    // ---------- HSBC card ----------
+    private fun card(ctx: Context, o: JSONObject?): RemoteViews {
+        val rv = RemoteViews(ctx.packageName, R.layout.widget_card)
+        val c = o?.optJSONObject("card")
+        if (c == null) {
+            rv.setTextViewText(R.id.w_due, "—")
+            rv.setTextViewText(R.id.w_status, "Chưa có sao kê")
+            rv.setInt(R.id.w_status, "setBackgroundResource", R.drawable.pill_none)
+            rv.setTextColor(R.id.w_status, ctx.getColor(R.color.wmute))
+            rv.setTextViewText(R.id.w_debt, "Đồng bộ email sao kê HSBC để xem hạn trả")
+        } else {
+            val st = c.optString("status")
+            val (bg, fg) = when (st) {
+                "ok" -> R.drawable.pill_ok to 0xFF059669.toInt()
+                "warn" -> R.drawable.pill_warn to 0xFFEA580C.toInt()
+                "bad" -> R.drawable.pill_bad to 0xFFDC2626.toInt()
+                else -> R.drawable.pill_none to ctx.getColor(R.color.wmute)
+            }
+            rv.setInt(R.id.w_status, "setBackgroundResource", bg)
+            rv.setTextColor(R.id.w_status, fg)
+            rv.setTextViewText(R.id.w_status, c.optString("label"))
+            rv.setTextViewText(R.id.w_due, c.optString("due"))
+            val amt = c.optString("amount")
+            rv.setTextViewText(
+                R.id.w_debt,
+                if (st == "ok") "Đã trả " + c.optString("paid")
+                else "Dư nợ ~" + amt + (if (c.optString("paid").let { it.isNotEmpty() && it != "0" && it != "0đ" }) " · đã trả " + c.optString("paid") else ""),
+            )
+        }
+        rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "home"))
+        return rv
+    }
+
+    // ---------- recent ----------
+    private val recRows = arrayOf(
+        intArrayOf(R.id.w_r1, R.id.w_r1_name, R.id.w_r1_sub, R.id.w_r1_amt),
+        intArrayOf(R.id.w_r2, R.id.w_r2_name, R.id.w_r2_sub, R.id.w_r2_amt),
+        intArrayOf(R.id.w_r3, R.id.w_r3_name, R.id.w_r3_sub, R.id.w_r3_amt),
+        intArrayOf(R.id.w_r4, R.id.w_r4_name, R.id.w_r4_sub, R.id.w_r4_amt),
+    )
+
+    private fun recent(ctx: Context, o: JSONObject?): RemoteViews {
+        val rv = RemoteViews(ctx.packageName, R.layout.widget_recent)
+        val rs = o?.optJSONArray("recent")
+        val n = rs?.length() ?: 0
+        rv.setViewVisibility(R.id.w_empty, if (n == 0) View.VISIBLE else View.GONE)
+        for ((i, ids) in recRows.withIndex()) {
+            val r = if (i < n) rs?.optJSONObject(i) else null
+            if (r == null) { rv.setViewVisibility(ids[0], View.GONE); continue }
+            rv.setViewVisibility(ids[0], View.VISIBLE)
+            rv.setTextViewText(ids[1], r.optString("n"))
+            rv.setTextViewText(ids[2], r.optString("s"))
+            rv.setTextViewText(ids[3], r.optString("a"))
+            rv.setTextColor(ids[3], ctx.getColor(if (r.optBoolean("inc")) R.color.winc else R.color.wink))
+        }
+        rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "list"))
+        rv.setOnClickPendingIntent(R.id.w_add, open(ctx, "add"))
+        return rv
+    }
+}
+
+abstract class BaseWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        val rv = Widgets.build(ctx, javaClass) ?: return
+        for (id in ids) mgr.updateAppWidget(id, rv)
+    }
+}
+
+/** Main widget: this month's spend, today, income, vs last month and the last 7 days. */
+class SpendWidget : BaseWidget() {
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
-        if (intent.action == ACTION_REFRESH) SyncWorker.runNow(ctx)
+        if (intent.action == Widgets.ACTION_REFRESH) SyncWorker.runNow(ctx)
     }
 
     companion object {
-        private const val PREFS = "widget"
-        private const val KEY = "data"
-        const val ACTION_REFRESH = "io.github.mrhieu2598.sochitieu.WIDGET_REFRESH"
-
-        fun save(ctx: Context, json: String) {
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json).apply()
-            refreshAll(ctx)
-        }
-
-        fun refreshAll(ctx: Context) {
-            val mgr = AppWidgetManager.getInstance(ctx)
-            val ids = mgr.getAppWidgetIds(ComponentName(ctx, SpendWidget::class.java))
-            if (ids.isEmpty()) return
-            val rv = build(ctx)
-            for (id in ids) mgr.updateAppWidget(id, rv)
-        }
-
-        private fun build(ctx: Context): RemoteViews {
-            val rv = RemoteViews(ctx.packageName, R.layout.widget_spend)
-            val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
-            if (raw == null) {
-                rv.setTextViewText(R.id.w_title, ctx.getString(R.string.app_name))
-                rv.setTextViewText(R.id.w_amount, "—")
-                rv.setTextViewText(R.id.w_sub, "Mở app để đồng bộ Gmail")
-                rv.setViewVisibility(R.id.w_chart, View.GONE)
-            } else {
-                try {
-                    val o = JSONObject(raw)
-                    rv.setTextViewText(R.id.w_title, o.optString("title"))
-                    rv.setTextViewText(R.id.w_amount, o.optString("spend"))
-                    rv.setTextViewText(R.id.w_sub, o.optString("sub"))
-                    rv.setTextViewText(R.id.w_synced, o.optString("synced"))
-                    val d = o.optJSONArray("days")
-                    val l = o.optJSONArray("labels")
-                    if (d != null && d.length() > 0) {
-                        val days = DoubleArray(d.length()) { d.optDouble(it, 0.0) }
-                        val labels = Array(d.length()) { l?.optString(it) ?: "" }
-                        rv.setImageViewBitmap(R.id.w_chart, chart(ctx, days, labels))
-                        rv.setViewVisibility(R.id.w_chart, View.VISIBLE)
-                    }
-                } catch (_: Exception) {
-                }
-            }
-            val open = PendingIntent.getActivity(
-                ctx, 0, Intent(ctx, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            rv.setOnClickPendingIntent(R.id.w_root, open)
-            val refresh = PendingIntent.getBroadcast(
-                ctx, 1, Intent(ctx, SpendWidget::class.java).setAction(ACTION_REFRESH),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            rv.setOnClickPendingIntent(R.id.w_refresh, refresh)
-            return rv
-        }
-
-        /** 7 white bars on the gradient, today's bar solid. */
-        private fun chart(ctx: Context, v: DoubleArray, labels: Array<String>): Bitmap {
-            val dp = ctx.resources.displayMetrics.density
-            val w = (260 * dp).toInt()
-            val h = (64 * dp).toInt()
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            val max = (v.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
-            val n = v.size
-            val labelH = 14 * dp
-            val gap = w / n.toFloat()
-            val bw = gap * 0.5f
-            val bar = Paint(Paint.ANTI_ALIAS_FLAG)
-            val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE; alpha = 200; textSize = 10 * dp; textAlign = Paint.Align.CENTER
-            }
-            for (i in 0 until n) {
-                val cx = gap * i + gap / 2
-                val bh = ((h - labelH - 2 * dp) * (v[i] / max)).toFloat().coerceAtLeast(2 * dp)
-                bar.color = Color.WHITE
-                bar.alpha = if (i == n - 1) 255 else 130
-                c.drawRoundRect(RectF(cx - bw / 2, h - labelH - bh, cx + bw / 2, h - labelH), 3 * dp, 3 * dp, bar)
-                c.drawText(labels.getOrElse(i) { "" }, cx, h - 2 * dp, txt)
-            }
-            return bmp
-        }
+        fun save(ctx: Context, json: String) = Widgets.save(ctx, json)
+        fun refreshAll(ctx: Context) = Widgets.refreshAll(ctx)
     }
 }
+
+class TodayWidget : BaseWidget()
+class CategoryWidget : BaseWidget()
+class CardWidget : BaseWidget()
+class RecentWidget : BaseWidget()
+class QuickAddWidget : BaseWidget()

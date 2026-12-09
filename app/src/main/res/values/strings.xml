@@ -1,4 +1,15 @@
 <resources>
     <string name="app_name">Sổ chi tiêu</string>
-    <string name="widget_desc">Chi tiêu tháng này và 7 ngày gần nhất</string>
+    <string name="widget_desc">Chi tiêu tháng này, hôm nay và 7 ngày gần nhất</string>
+    <string name="wd_today">Hôm nay đã chi bao nhiêu, kèm nút thêm nhanh</string>
+    <string name="wd_cats">Biểu đồ tròn các danh mục chi nhiều nhất tháng này</string>
+    <string name="wd_card">Hạn trả thẻ HSBC và dư nợ ước tính</string>
+    <string name="wd_recent">4 giao dịch gần nhất</string>
+    <string name="wd_add">Nút thêm giao dịch nhanh</string>
+    <string name="wl_main">Chi tiêu tháng</string>
+    <string name="wl_today">Hôm nay</string>
+    <string name="wl_cats">Danh mục</string>
+    <string name="wl_card">Thẻ HSBC</string>
+    <string name="wl_recent">Giao dịch gần đây</string>
+    <string name="wl_add">Thêm nhanh</string>
 </resources>
