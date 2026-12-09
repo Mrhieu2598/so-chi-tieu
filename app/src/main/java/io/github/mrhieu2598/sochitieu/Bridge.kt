@@ -32,6 +32,7 @@ class Bridge(
         fun saveFile(id: String, name: String, mime: String, content: String)
         fun openFile(id: String)
         fun openUrl(url: String)
+        fun keepAwake(on: Boolean)
     }
 
     companion object {
@@ -145,6 +146,13 @@ class Bridge(
         } catch (_: Exception) {
             ""
         }
+
+    /** Keeps the screen on while a long sync runs, so the page is not paused. */
+    @JavascriptInterface
+    fun keepAwake(on: Boolean) {
+        val h = host ?: return
+        main.post { h.keepAwake(on) }
+    }
 
     /** Turns the hourly background Gmail sync on or off. */
     @JavascriptInterface

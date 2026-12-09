@@ -115,6 +115,10 @@ textarea.in{min-height:90px;font-family:ui-monospace,monospace;font-size:13px}
 .view{display:none}
 .view.on{display:block}
 @media(prefers-reduced-motion:reduce){.prog i{transition:none}}
+.log .warn{color:var(--red)}.log .warn a,.skip a{color:var(--pri);font-weight:600}
+.skip{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.skip b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.skip small{display:block;color:var(--mute);font-size:12px}
+.btn.red{background:none}
 /* ===== v2 refresh: soft colour, cards, gradient hero ===== */
 :root{--bg:light-dark(#f4f6fb,#0b0e14);--card:light-dark(#ffffff,#151a23);--soft:light-dark(#eef1f7,#1c2230);--line:light-dark(#e3e7ef,#252c3a);
  --ink:light-dark(#111827,#eef2f8);--mute:light-dark(#667085,#97a1b3);
@@ -242,6 +246,7 @@ textarea.in{min-height:90px;font-family:ui-monospace,monospace;font-size:13px}
       <div class="acts"><button class="btn" id="syncBtn">Đồng bộ ngay</button><button class="btn ghost" id="fullBtn">Quét lại từ đầu</button></div>
       <div class="log" id="log"></div>
     </div>
+    <div class="card" id="skipBox" style="display:none"></div>
     <div class="card">
       <h3>Nguồn email đang đọc</h3>
       <div class="srcs">
@@ -420,7 +425,8 @@ function htmlToText(html){
 function toMail(g){
  const H={};for(const h of (g.payload&&g.payload.headers)||[])H[h.name.toLowerCase()]=h.value;
  const html=findPart(g.payload,'text/html');const txt=findPart(g.payload,'text/plain');
- let body='';try{body=html?htmlToText(partText(html)):txt?partText(txt):''}catch(e){body=''}
+ let body='';try{let h=html?partText(html):'';if(h.length>400000)h=h.slice(0,400000);body=h?htmlToText(h):txt?partText(txt):''}catch(e){body=''}
+ if(body.length>60000)body=body.slice(0,60000);
  const ts=+g.internalDate||Date.parse(H.date)||Date.now();
  return {id:g.id,sender:H.from||'',subject:H.subject||'',date:new Date(ts).toISOString(),internalDate:ts,snippet:g.snippet||'',plaintextBody:body||g.snippet||'',viewUrl:'https://mail.google.com/mail/#all/'+(g.threadId||g.id)};
 }
@@ -608,8 +614,9 @@ function renderList(){
  $('#list').innerHTML=h;bindRows($('#list'));
 }
 function renderMail(){
+ renderSkipped();
  const la=(meta.anchors||[]).slice(-1)[0];if(la&&!$('#rMsg').textContent)$('#rMsg').textContent='Mốc gần nhất: '+la.acc+' '+nf.format(la.bal)+' ₫ lúc '+new Date(la.ts).toLocaleString('vi-VN');
- $('#syncInfo').textContent=meta.lastSync?('Lần cuối: '+new Date(meta.lastSync).toLocaleString('vi-VN')+' · '+live().filter(t=>t.source==='mail').length+' giao dịch từ email'):'Chưa đồng bộ lần nào.';
+ $('#syncInfo').textContent=meta.lastSync?('Lần cuối: '+new Date(meta.lastSync).toLocaleString('vi-VN')+' · '+live().filter(t=>t.source==='mail').length+' giao dịch từ email'):'Chưa đồng bộ lần nào. Lần đầu có thể mất vài phút, hãy giữ app mở (màn hình sẽ không tự tắt trong lúc đồng bộ).';
  $('#qry').value=meta.q||DEFAULT_Q;$('#auto').checked=meta.auto!==false;
  $('#storeInfo').textContent='Dữ liệu chỉ lưu trên điện thoại này. Thỉnh thoảng bấm Sao lưu để giữ một bản ngoài máy (gỡ app sẽ mất dữ liệu).'+(NB&&NB.appVersion?' Phiên bản '+NB.appVersion()+'.':'');
 }
@@ -796,33 +803,70 @@ function errText(e){const c=e&&e.code;const m=e&&e.message||'';
  if(c==='http_403')return 'Google từ chối (403): '+m+'. Kiểm tra đã bật Gmail API trong Google Cloud chưa.';
  return 'Lỗi khi đọc Gmail'+(m?': '+m:'');
 }
-async function sync(full,interactive=true){
+const FIELDS='id,threadId,internalDate,snippet,payload(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data)))))';
+let stopReq=false;
+const FATAL=/^(canceled|need_consent|auth_failed|no_native|http_403)$/;
+const gmailLink=id=>'https://mail.google.com/mail/u/0/#all/'+id;
+async function mailInfo(id){
+ try{const g=await withTimeout(gget('messages/'+id+'?format=metadata&metadataHeaders=Subject&metadataHeaders=From&fields='+encodeURIComponent('id,threadId,internalDate,payload/headers'),false),15000);
+  const H={};for(const h of (g.payload&&g.payload.headers)||[])H[h.name.toLowerCase()]=h.value;
+  return {subject:H.subject||'(không có tiêu đề)',from:(H.from||'').replace(/<.*>/,'').replace(/"/g,'').trim(),ts:+g.internalDate||0,thread:g.threadId||id}}
+ catch(e){return {subject:'(không đọc được tiêu đề)',from:'',ts:0,thread:id}}
+}
+function setSyncUi(on){
+ const b=$('#syncBtn');b.disabled=false;b.textContent=on?'Dừng':'Đồng bộ ngay';b.classList.toggle('red',on);
+ $('#fullBtn').disabled=on;if(NB&&NB.keepAwake)NB.keepAwake(!!on);
+}
+async function sync(full,interactive=true,onlyIds=null){
  if(syncing)return;
- syncing=true;$('#syncBtn').disabled=$('#fullBtn').disabled=true;logEl().innerHTML='';
+ syncing=true;stopReq=false;setSyncUi(true);logEl().innerHTML='';
+ const inflight=new Map();let watch=0;
  try{
   prog(.02,'Đang kết nối Gmail…');
   gTok=null;gTok=await nb('getToken',!!interactive);
   if(demo){demo=false;txns={}}
-  const since=full||!meta.lastSync?Date.now()-(+$('#range').value)*864e5:meta.lastSync-2*864e5;
-  const q=(meta.q||DEFAULT_Q)+' after:'+gdate(since);
-  prog(.04,'Đang tìm email…');
-  const ids=[];let token='',pages=0;
-  do{
-   const r=await gget('messages?maxResults=100&q='+encodeURIComponent(q)+(token?'&pageToken='+encodeURIComponent(token):''),interactive);
-   for(const ms of r.messages||[])ids.push(ms.id);
-   token=r.nextPageToken||'';pages++;prog(.05+Math.min(pages,10)*.01,'Đã tìm thấy '+ids.length+' email…');
-  }while(token&&pages<30);
-  const known=new Set(Object.values(txns).map(t=>t.msgId).filter(Boolean));const seen=new Set(meta.seen);
-  const todo=[...new Set(ids)].filter(id=>!known.has(id)&&(full||!seen.has(id)));
-  if(!todo.length){prog(1,'Không có email mới.');}
-  todo.reverse(); // oldest first, so orders come before their cancellations
-  const total=todo.length;let done=0,added=0,dup=0,canc=0,skipped=0;
-  const FIELDS='id,threadId,internalDate,snippet,payload(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data)))))';
+  let todo;
+  if(onlyIds)todo=onlyIds.slice();
+  else{
+   const since=full||!meta.lastSync?Date.now()-(+$('#range').value)*864e5:meta.lastSync-2*864e5;
+   const q=(meta.q||DEFAULT_Q)+' after:'+gdate(since);
+   prog(.04,'Đang tìm email…');
+   const ids=[];let token='',pages=0;
+   do{
+    const r=await withTimeout(gget('messages?maxResults=100&q='+encodeURIComponent(q)+(token?'&pageToken='+encodeURIComponent(token):''),interactive),60000);
+    for(const ms of r.messages||[])ids.push(ms.id);
+    token=r.nextPageToken||'';pages++;prog(.05+Math.min(pages,10)*.01,'Đã tìm thấy '+ids.length+' email…');
+   }while(token&&pages<30&&!stopReq);
+   const known=new Set(Object.values(txns).map(t=>t.msgId).filter(Boolean));const seen=new Set(meta.seen);
+   todo=[...new Set(ids)].filter(id=>!known.has(id)&&(full||!seen.has(id)));
+   todo.reverse(); // oldest first, so orders come before their cancellations
+  }
+  if(!todo.length)prog(1,'Không có email mới.');
+  const total=todo.length;let done=0,added=0,dup=0,canc=0;const skippedNow=[];
+  const status=()=>'Đang đọc email '+done+'/'+total;
+  // every 2s: if one email has been loading for a while, say which one
+  watch=setInterval(()=>{const now=Date.now();let slow=null;
+   for(const [id,o] of inflight)if(now-o.t0>10000&&(!slow||o.t0<slow[1].t0))slow=[id,o];
+   if(!slow){if(inflight.size)$('#pmsg').textContent=status();return}
+   const [id,o]=slow;if(!o.info&&!o.asking){o.asking=true;mailInfo(id).then(x=>o.info=x)}
+   $('#pmsg').textContent=status()+' · đang chờ email "'+(o.info?o.info.subject:'…')+'" ('+Math.round((now-o.t0)/1000)+' giây)';
+  },2000);
   const fetchOne=async id=>{
-   for(let a=0;a<2;a++){
-    try{return toMail(await withTimeout(gget('messages/'+id+'?format=full&fields='+encodeURIComponent(FIELDS),interactive),45000))}
-    catch(e){if(/^(canceled|need_consent|auth_failed|no_native|http_403)$/.test(e&&e.code))throw e;if(a)throw e}
-   }
+   const o={t0:Date.now()};inflight.set(id,o);
+   try{
+    for(let a=0;a<2;a++){
+     try{return toMail(await withTimeout(gget('messages/'+id+'?format=full&fields='+encodeURIComponent(FIELDS),interactive),30000))}
+     catch(e){if(FATAL.test(e&&e.code)||a)throw e}
+    }
+   }catch(e){
+    if(FATAL.test(e&&e.code))throw e;
+    const inf=o.info||await mailInfo(id);
+    const why=e&&e.code==='timeout'?'tải quá 30 giây':(e&&e.message||'lỗi đọc');
+    const rec=Object.assign({id,why,at:Date.now()},inf);skippedNow.push(rec);
+    meta.skipped=(meta.skipped||[]).filter(x=>x.id!==id).concat(rec).slice(-100);meta.seen.push(id);
+    logLink('⚠ Bỏ qua email "'+inf.subject+'"'+(inf.from?' từ '+inf.from:'')+' ('+why+')',gmailLink(inf.thread||id));
+    return null;
+   }finally{inflight.delete(id)}
   };
   const apply=p=>{
    if(p.cancel){const ex=txns[p.cancel];if(ex&&!ex.cancelled){ex.cancelled=true;store.put(ex);canc++;log('Đơn đã huỷ: '+(ex.name||p.cancel))}else if(!ex){txns[p.cancel]={id:p.cancel,deleted:true,cancelled:true,source:'mail',kind:'cancel',ts:p.ts,amount:0};store.put(txns[p.cancel])}meta.seen.push(p.msgId);return}
@@ -831,22 +875,39 @@ async function sync(full,interactive=true){
    const t=Object.assign({id,created:Date.now()},p,ex?{cancelled:true}:{});delete t.key;txns[id]=t;store.put(t);added++;
    log('+ '+(t.type==='income'?'+':'−')+nf.format(t.amount)+' ₫ · '+t.name+(t.cancelled?' (đã huỷ)':''));
   };
-  const BATCH=40;
-  while(todo.length){
+  const BATCH=20;
+  while(todo.length&&!stopReq){
    const batch=todo.splice(0,BATCH);const got=new Array(batch.length);let k=0;
-   const worker=async()=>{while(k<batch.length){const n=k++;try{got[n]=await fetchOne(batch[n])}catch(e){if(/^(canceled|need_consent|auth_failed|no_native|http_403)$/.test(e&&e.code))throw e;skipped++;log('Bỏ qua 1 email (lỗi đọc: '+(e&&e.message||'?')+').')}done++;prog(.15+.8*done/Math.max(total,1),'Đang đọc email '+done+'/'+total)}};
+   const worker=async()=>{while(k<batch.length&&!stopReq){const n=k++;got[n]=await fetchOne(batch[n]);done++;prog(.15+.8*done/Math.max(total,1),status())}};
    await Promise.all([worker(),worker(),worker(),worker(),worker()]);
-   const parsed=[];for(const m of got){if(!m)continue;let p=null;try{p=parseMail(m)}catch(e){}if(p)parsed.push(p);else meta.seen.push(m.id)}
+   const parsed=[];
+   for(let n=0;n<got.length;n++){const m=got[n];if(!m)continue;let p=null;const t0=Date.now();
+    try{p=parseMail(m)}catch(e){}
+    if(Date.now()-t0>3000)logLink('⚠ Email "'+(m.subject||'')+'" xử lý chậm ('+Math.round((Date.now()-t0)/1000)+' giây)',gmailLink(m.id));
+    if(p)parsed.push(p);else meta.seen.push(m.id)}
    parsed.sort((a,b)=>a.ts-b.ts);for(const p of parsed)apply(p);
    store.saveMeta();store.flush(); // keep progress if the sync is interrupted
+   await sleep(0);
   }
   linkDups();inferCard();
-  meta.lastSync=Date.now();store.saveMeta();
-  prog(1,'Xong: thêm '+added+' giao dịch'+(dup?', bỏ '+dup+' email trùng':'')+(canc?', '+canc+' đơn huỷ':'')+(skipped?', '+skipped+' email lỗi (sẽ thử lại lần sau)':'')+'.');
+  const tail=(dup?', bỏ '+dup+' email trùng':'')+(canc?', '+canc+' đơn huỷ':'')+(skippedNow.length?', bỏ qua '+skippedNow.length+' email lỗi (xem danh sách bên dưới)':'');
+  if(stopReq){store.saveMeta();prog(done/Math.max(total,1),'Đã dừng ở '+done+'/'+total+': thêm '+added+' giao dịch'+tail+'. Bấm Đồng bộ ngay để làm tiếp.')}
+  else{if(!onlyIds)meta.lastSync=Date.now();store.saveMeta();prog(1,'Xong: thêm '+added+' giao dịch'+tail+'.')}
  }catch(e){prog(0,errText(e));console.warn(e)}
- finally{syncing=false;$('#syncBtn').disabled=$('#fullBtn').disabled=false;store.flush();render()}
+ finally{clearInterval(watch);syncing=false;setSyncUi(false);store.flush();render()}
 }
-$('#syncBtn').onclick=()=>sync(false,true);
+function logLink(s,url){const d=document.createElement('div');d.className='warn';d.append(s+' ');if(/^https:\/\//.test(url)){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='Mở email';d.append(a)}logEl().prepend(d)}
+function renderSkipped(){
+ const el=$('#skipBox');if(!el)return;const list=(meta.skipped||[]).slice().reverse();
+ if(!list.length){el.innerHTML='';el.style.display='none';return}
+ el.style.display='';
+ el.innerHTML='<h3>Email bị bỏ qua</h3><p>Các email này tải hoặc đọc quá lâu nên app đã bỏ qua để đồng bộ tiếp. Mở ra kiểm tra, rồi bấm Thử lại nếu muốn đọc lại.</p>'+
+  list.map(x=>`<div class="skip"><div><b>${esc(x.subject)}</b><small>${esc(x.from||'')}${x.ts?' · '+new Date(x.ts).toLocaleString('vi-VN'):''} · ${esc(x.why||'')}</small></div><a href="${esc(gmailLink(x.thread||x.id))}" target="_blank" rel="noopener">Mở</a></div>`).join('')+
+  '<div class="acts"><button class="btn ghost" id="skipRetry">Thử lại các email này</button><button class="btn ghost" id="skipClear">Xoá danh sách</button></div>';
+ $('#skipRetry').onclick=()=>{const ids=(meta.skipped||[]).map(x=>x.id);const s=new Set(ids);meta.seen=meta.seen.filter(x=>!s.has(x));meta.skipped=[];store.saveMeta();sync(false,true,ids)};
+ $('#skipClear').onclick=()=>{meta.skipped=[];store.saveMeta();renderSkipped()};
+}
+$('#syncBtn').onclick=()=>{if(syncing){stopReq=true;$('#pmsg').textContent='Đang dừng, chờ các email đang tải…'}else sync(false,true)};
 $('#rBal').oninput=e=>{const n=e.target.value.replace(/\D/g,'');e.target.value=n?nf.format(+n):''};
 $('#rBtn').onclick=()=>{const v=$('#rBal').value.replace(/\D/g,'');if(!v){$('#rBal').focus();return}if(demo){demo=false;txns={}}$('#rMsg').textContent=reconcile($('#rAcc').value,+v);$('#rBal').value='';render()};
 $('#fullBtn').onclick=()=>sync(true,true);
