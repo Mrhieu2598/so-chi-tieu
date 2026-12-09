@@ -368,7 +368,7 @@ const NB=window.AndroidBridge||null;let nbN=0;const nbCb={};
 window.__nb=(id,ok,data)=>{const c=nbCb[id];delete nbCb[id];if(!c)return;if(ok)c.res(data);else{const code=String(data||'').split(':')[0];c.rej(Object.assign(new Error(data),{code}))}};
 function nb(method,...args){return new Promise((res,rej)=>{if(!NB||!NB[method])return rej(Object.assign(new Error('no_native'),{code:'no_native'}));const id='c'+(++nbN);nbCb[id]={res,rej};NB[method](id,...args)})}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error('quá thời gian chờ'),{code:'timeout'})),ms))]);
+const withTimeout=(p,ms)=>new Promise((res,rej)=>{let used=0,last=Date.now();const iv=setInterval(()=>{const n=Date.now();if(n>rateUntil)used+=n-last;last=n;if(used>ms){clearInterval(iv);rej(Object.assign(new Error('quá thời gian chờ'),{code:'timeout'}))}},500);p.then(v=>{clearInterval(iv);res(v)},e=>{clearInterval(iv);rej(e)})});
 
 /* ---------- home-screen widget ---------- */
 function pushWidget(){
@@ -386,30 +386,35 @@ function pushWidget(){
 
 /* ---------- Gmail REST ---------- */
 let gTok=null;
-async function gget(path,interactive){
- for(let i=0;i<4;i++){
+/* Gmail limits how many requests one person may make per minute: pace requests,
+   and when Google says "quota"/"rate limit", wait and carry on instead of failing. */
+let lastReq=0,rateUntil=0;
+async function pace(){const gap=300;const now=Date.now();const at=Math.max(now,lastReq+gap,rateUntil);lastReq=at;if(at>now)await sleep(at-now)}
+const isRate=(st,body)=>st===429||(st===403&&/quota|rate ?limit|ratelimit/i.test(body||''));
+async function gcall(send,interactive){
+ let rateTries=0;
+ for(let i=0;i<12;i++){
   if(!gTok)gTok=await nb('getToken',!!interactive);
-  const r=JSON.parse(await nb('httpGet','https://gmail.googleapis.com/gmail/v1/users/me/'+path,gTok));
-  if(r.status===200)return JSON.parse(r.body);
-  if(r.status===401&&i<1){await nb('clearToken',gTok).catch(()=>{});gTok=null;continue}
-  if((r.status===429||r.status>=500)&&i<3){await sleep(1500*(i+1));continue}
+  await pace();
+  const r=JSON.parse(await send(gTok));
+  if(r.status===200)return r;
+  if(r.status===401&&i<2){await nb('clearToken',gTok).catch(()=>{});gTok=null;continue}
+  if(isRate(r.status,r.body)&&rateTries<6){const w=[20,30,45,60,60,60][rateTries++]*1000;rateUntil=Math.max(rateUntil,Date.now()+w);await sleep(rateUntil-Date.now());continue}
+  if(r.status>=500&&i<3){await sleep(1500*(i+1));continue}
   let msg='';try{msg=JSON.parse(r.body).error.message}catch(e){msg=(r.body||'').slice(0,200)}
-  throw Object.assign(new Error(msg),{code:'http_'+r.status});
+  throw Object.assign(new Error(msg),{code:isRate(r.status,r.body)?'rate':'http_'+r.status});
  }
+ throw Object.assign(new Error('Gmail không trả lời'),{code:'network'});
+}
+async function gget(path,interactive){
+ const r=await gcall(tok=>nb('httpGet','https://gmail.googleapis.com/gmail/v1/users/me/'+path,tok),interactive);
+ return JSON.parse(r.body);
 }
 /* one message, converted to text on the Android side (never freezes the page) */
 async function gfull(id,interactive){
  if(!NB||!NB.fetchMail)return toMail(await gget('messages/'+id+'?format=full&fields='+encodeURIComponent(FIELDS),interactive));
- for(let i=0;i<4;i++){
-  if(!gTok)gTok=await nb('getToken',!!interactive);
-  const r=JSON.parse(await nb('fetchMail',id,gTok));
-  if(r.status===200){const m=r.mail;const ts=+m.ts||Date.now();
-   return {id:m.id,sender:m.from||'',subject:m.subject||'',date:new Date(ts).toISOString(),internalDate:ts,snippet:m.snippet||'',plaintextBody:m.text||m.snippet||'',viewUrl:'https://mail.google.com/mail/#all/'+(m.threadId||m.id)}}
-  if(r.status===401&&i<1){await nb('clearToken',gTok).catch(()=>{});gTok=null;continue}
-  if((r.status===429||r.status>=500)&&i<3){await sleep(1500*(i+1));continue}
-  let msg='';try{msg=JSON.parse(r.body).error.message}catch(e){msg=(r.body||'').slice(0,200)}
-  throw Object.assign(new Error(msg),{code:'http_'+r.status});
- }
+ const m=(await gcall(tok=>nb('fetchMail',id,tok),interactive)).mail;const ts=+m.ts||Date.now();
+ return {id:m.id,sender:m.from||'',subject:m.subject||'',date:new Date(ts).toISOString(),internalDate:ts,snippet:m.snippet||'',plaintextBody:m.text||m.snippet||'',viewUrl:'https://mail.google.com/mail/#all/'+(m.threadId||m.id)};
 }
 function b64u(data,charset){
  const bin=atob(String(data||'').replace(/-/g,'+').replace(/_/g,'/'));
@@ -814,12 +819,13 @@ function errText(e){const c=e&&e.code;const m=e&&e.message||'';
  if(c==='no_native')return 'Bản web này không đọc được Gmail, hãy dùng app Android.';
  if(c==='auth_failed')return 'Đăng nhập Google lỗi ('+m.replace(/^auth_failed:\s*/,'')+'). Kiểm tra OAuth client Android (tên gói + SHA-1) và tài khoản đã được thêm vào Test users.';
  if(c==='network')return 'Không có mạng hoặc mạng chập chờn. Thử lại sau.';
- if(c==='http_403')return 'Google từ chối (403): '+m+'. Kiểm tra đã bật Gmail API trong Google Cloud chưa.';
+ if(c==='rate')return 'Gmail đang giới hạn số lần đọc mỗi phút. Những gì đã đọc được đã lưu, vài phút nữa bấm Đồng bộ ngay để làm tiếp.';
+ if(c==='http_403')return 'Google từ chối (403): '+m+(/not been used|disabled|accessNotConfigured/i.test(m)?'. Hãy bật Gmail API trong Google Cloud.':'');
  return 'Lỗi khi đọc Gmail'+(m?': '+m:'');
 }
 const FIELDS='id,threadId,internalDate,snippet,payload(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data)))))';
 let stopReq=false;
-const FATAL=/^(canceled|need_consent|auth_failed|no_native|http_403)$/;
+const FATAL=/^(canceled|need_consent|auth_failed|no_native|http_403|rate)$/;
 const gmailLink=id=>'https://mail.google.com/mail/u/0/#all/'+id;
 async function mailInfo(id){
  try{const g=await withTimeout(gget('messages/'+id+'?format=metadata&metadataHeaders=Subject&metadataHeaders=From&fields='+encodeURIComponent('id,threadId,internalDate,payload/headers'),false),15000);
@@ -860,6 +866,7 @@ async function sync(full,interactive=true,onlyIds=null){
   const status=()=>'Đang đọc email '+done+'/'+total;
   // every 2s: if one email has been loading for a while, say which one
   watch=setInterval(()=>{const now=Date.now();let slow=null;
+   if(now<rateUntil){$('#pmsg').textContent=status()+' · Gmail đang giới hạn tốc độ, chờ '+Math.ceil((rateUntil-now)/1000)+' giây rồi làm tiếp…';for(const o of inflight.values())o.t0=Math.max(o.t0,rateUntil);return}
    for(const [id,o] of inflight)if(now-o.t0>10000&&(!slow||o.t0<slow[1].t0))slow=[id,o];
    if(!slow){if(inflight.size)$('#pmsg').textContent=status();return}
    const [id,o]=slow;if(!o.info&&!o.asking){o.asking=true;mailInfo(id).then(x=>o.info=x)}
@@ -893,7 +900,7 @@ async function sync(full,interactive=true,onlyIds=null){
   while(todo.length&&!stopReq){
    const batch=todo.splice(0,BATCH);const got=new Array(batch.length);let k=0;
    const worker=async()=>{while(k<batch.length&&!stopReq){const n=k++;got[n]=await fetchOne(batch[n]);done++;prog(.15+.8*done/Math.max(total,1),status())}};
-   await Promise.all([worker(),worker(),worker(),worker(),worker()]);
+   await Promise.all([worker(),worker(),worker()]);
    const parsed=[];
    for(let n=0;n<got.length;n++){const m=got[n];if(!m)continue;let p=null;const t0=Date.now();
     try{p=parseMail(m)}catch(e){}
