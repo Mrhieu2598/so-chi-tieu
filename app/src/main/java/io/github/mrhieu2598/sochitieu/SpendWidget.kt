@@ -21,6 +21,28 @@ object Widgets {
     private const val PREFS = "widget"
     private const val KEY = "data"
     const val ACTION_REFRESH = "io.github.mrhieu2598.sochitieu.WIDGET_REFRESH"
+    const val ACTION_EYE = "io.github.mrhieu2598.sochitieu.WIDGET_EYE"
+    private const val MASK = "******"
+
+    /** Amounts are hidden on the home screen until the eye is tapped. */
+    fun revealed(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("reveal", false)
+
+    fun toggleEye(ctx: Context) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.edit().putBoolean("reveal", !p.getBoolean("reveal", false)).apply()
+        refreshAll(ctx)
+    }
+
+    private fun eye(ctx: Context, rv: RemoteViews) {
+        rv.setImageViewResource(R.id.w_eye, if (revealed(ctx)) R.drawable.ic_eye_off else R.drawable.ic_eye)
+        rv.setOnClickPendingIntent(
+            R.id.w_eye,
+            PendingIntent.getBroadcast(
+                ctx, 2, Intent(ctx, SpendWidget::class.java).setAction(ACTION_EYE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+    }
 
     private val providers = listOf(
         SpendWidget::class.java, TodayWidget::class.java, CategoryWidget::class.java,
@@ -84,14 +106,15 @@ object Widgets {
             rv.setViewVisibility(R.id.w_chart, View.GONE)
         } else {
             rv.setTextViewText(R.id.w_title, o.optString("title"))
-            rv.setTextViewText(R.id.w_amount, o.optString("spend"))
+            val show = revealed(ctx)
+            rv.setTextViewText(R.id.w_amount, if (show) o.optString("spend") else "$MASK ₫")
             rv.setTextViewText(R.id.w_today, "Hôm nay " + o.optString("todayShort") + "  ·  Thu " + o.optString("inc"))
             val cmp = o.optString("cmp")
             rv.setTextViewText(R.id.w_cmp, cmp)
             rv.setViewVisibility(R.id.w_cmp, if (cmp.isEmpty()) View.GONE else View.VISIBLE)
             val bal = listOfNotNull(
-                o.optString("bal").ifEmpty { null }?.let { "Số dư VCB $it" },
-                o.optString("debt").ifEmpty { null }?.let { "Nợ thẻ $it" },
+                o.optString("bal").ifEmpty { null }?.let { "Số dư VCB " + (if (show) it else MASK) },
+                o.optString("debt").ifEmpty { null }?.let { "Nợ thẻ " + (if (show) it else MASK) },
             ).joinToString("  ·  ")
             rv.setTextViewText(R.id.w_bal, bal)
             rv.setViewVisibility(R.id.w_bal, if (bal.isEmpty()) View.GONE else View.VISIBLE)
@@ -106,6 +129,7 @@ object Widgets {
                 rv.setViewVisibility(R.id.w_chart, View.VISIBLE)
             }
         }
+        eye(ctx, rv)
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
         val refresh = PendingIntent.getBroadcast(
             ctx, 1, Intent(ctx, SpendWidget::class.java).setAction(ACTION_REFRESH),
@@ -169,7 +193,8 @@ object Widgets {
     private fun today(ctx: Context, o: JSONObject?): RemoteViews {
         val rv = RemoteViews(ctx.packageName, R.layout.widget_today)
         rv.setTextViewText(R.id.w_today, o?.optString("today")?.ifEmpty { null } ?: "—")
-        rv.setTextViewText(R.id.w_month, if (o == null) "Mở app để đồng bộ" else o.optString("title") + ": " + o.optString("monthShort"))
+        rv.setTextViewText(R.id.w_month, if (o == null) "Mở app để đồng bộ" else o.optString("title") + ": " + (if (revealed(ctx)) o.optString("monthShort") else MASK))
+        eye(ctx, rv)
         rv.setTextViewText(R.id.w_avg, if (o == null) "" else "TB/ngày " + o.optString("avg"))
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
         rv.setOnClickPendingIntent(R.id.w_add, open(ctx, "add"))
@@ -208,7 +233,7 @@ object Widgets {
             val a = dn.optJSONArray(i) ?: continue
             parts.add(a.optDouble(0, 0.0) to col(a.optString(1), Color.GRAY))
         }
-        rv.setImageViewBitmap(R.id.w_donut, donut(ctx, parts, o?.optString("monthShort") ?: ""))
+        rv.setImageViewBitmap(R.id.w_donut, donut(ctx, parts, if (revealed(ctx)) o?.optString("monthShort") ?: "" else "•••"))
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "report"))
         return rv
     }
@@ -267,11 +292,11 @@ object Widgets {
             rv.setTextColor(R.id.w_status, fg)
             rv.setTextViewText(R.id.w_status, c.optString("label"))
             rv.setTextViewText(R.id.w_due, c.optString("due"))
-            val amt = c.optString("amount")
+            val amt = if (revealed(ctx)) c.optString("amount") else MASK
             rv.setTextViewText(
                 R.id.w_debt,
-                if (st == "ok") "Đã trả " + c.optString("paid")
-                else "Dư nợ ~" + amt + (if (c.optString("paid").let { it.isNotEmpty() && it != "0" && it != "0đ" }) " · đã trả " + c.optString("paid") else ""),
+                if (st == "ok") "Đã trả " + (if (revealed(ctx)) c.optString("paid") else MASK)
+                else "Dư nợ ~" + amt + (if (revealed(ctx) && c.optString("paid").let { it.isNotEmpty() && it != "0" && it != "0đ" }) " · đã trả " + c.optString("paid") else ""),
             )
         }
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "home"))
@@ -318,6 +343,7 @@ class SpendWidget : BaseWidget() {
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
         if (intent.action == Widgets.ACTION_REFRESH) SyncWorker.runNow(ctx)
+        if (intent.action == Widgets.ACTION_EYE) Widgets.toggleEye(ctx)
     }
 
     companion object {

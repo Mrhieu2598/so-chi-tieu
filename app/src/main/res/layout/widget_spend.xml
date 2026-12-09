@@ -10,6 +10,8 @@
             android:textSize="13sp" android:fontFamily="sans-serif-medium" />
         <TextView android:id="@+id/w_synced" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:textColor="#B3FFFFFF" android:textSize="11sp" />
+        <ImageView android:id="@+id/w_eye" android:layout_width="30dp" android:layout_height="30dp"
+            android:contentDescription="Hiện/ẩn số tiền" android:padding="6dp" android:src="@drawable/ic_eye" />
         <ImageView android:id="@+id/w_refresh" android:layout_width="30dp" android:layout_height="30dp"
             android:contentDescription="Đồng bộ" android:padding="6dp" android:src="@drawable/ic_refresh" />
     </LinearLayout>
