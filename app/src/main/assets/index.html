@@ -397,6 +397,20 @@ async function gget(path,interactive){
   throw Object.assign(new Error(msg),{code:'http_'+r.status});
  }
 }
+/* one message, converted to text on the Android side (never freezes the page) */
+async function gfull(id,interactive){
+ if(!NB||!NB.fetchMail)return toMail(await gget('messages/'+id+'?format=full&fields='+encodeURIComponent(FIELDS),interactive));
+ for(let i=0;i<4;i++){
+  if(!gTok)gTok=await nb('getToken',!!interactive);
+  const r=JSON.parse(await nb('fetchMail',id,gTok));
+  if(r.status===200){const m=r.mail;const ts=+m.ts||Date.now();
+   return {id:m.id,sender:m.from||'',subject:m.subject||'',date:new Date(ts).toISOString(),internalDate:ts,snippet:m.snippet||'',plaintextBody:m.text||m.snippet||'',viewUrl:'https://mail.google.com/mail/#all/'+(m.threadId||m.id)}}
+  if(r.status===401&&i<1){await nb('clearToken',gTok).catch(()=>{});gTok=null;continue}
+  if((r.status===429||r.status>=500)&&i<3){await sleep(1500*(i+1));continue}
+  let msg='';try{msg=JSON.parse(r.body).error.message}catch(e){msg=(r.body||'').slice(0,200)}
+  throw Object.assign(new Error(msg),{code:'http_'+r.status});
+ }
+}
 function b64u(data,charset){
  const bin=atob(String(data||'').replace(/-/g,'+').replace(/_/g,'/'));
  const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
@@ -855,7 +869,7 @@ async function sync(full,interactive=true,onlyIds=null){
    const o={t0:Date.now()};inflight.set(id,o);
    try{
     for(let a=0;a<2;a++){
-     try{return toMail(await withTimeout(gget('messages/'+id+'?format=full&fields='+encodeURIComponent(FIELDS),interactive),30000))}
+     try{return await withTimeout(gfull(id,interactive),30000)}
      catch(e){if(FATAL.test(e&&e.code)||a)throw e}
     }
    }catch(e){

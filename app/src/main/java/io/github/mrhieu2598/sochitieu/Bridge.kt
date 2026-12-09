@@ -12,7 +12,10 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import org.json.JSONObject
+import android.util.Base64
 import java.net.HttpURLConnection
+import java.net.URLEncoder
+import java.nio.charset.Charset
 import java.net.URL
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -40,7 +43,7 @@ class Bridge(
     }
 
     private val main = Handler(Looper.getMainLooper())
-    val io: ExecutorService = Executors.newFixedThreadPool(5)
+    val io: ExecutorService = Executors.newCachedThreadPool()
 
     /** Sends a result back to window.__nb(id, ok, data) in the page. */
     fun reply(id: String, ok: Boolean, data: String) {
@@ -89,6 +92,106 @@ class Bridge(
             } catch (_: Exception) {
             }
             reply(id, true, "")
+        }
+    }
+
+    private fun get(url: String, token: String): Pair<Int, String> {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 20000
+            readTimeout = 30000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            return code to (stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun findPart(p: JSONObject?, mime: String): JSONObject? {
+        if (p == null) return null
+        val data = p.optJSONObject("body")?.optString("data", "") ?: ""
+        if (p.optString("mimeType") == mime && data.isNotEmpty()) return p
+        val parts = p.optJSONArray("parts") ?: return null
+        for (i in 0 until parts.length()) findPart(parts.optJSONObject(i), mime)?.let { return it }
+        return null
+    }
+
+    private fun partText(p: JSONObject): String {
+        val bytes = Base64.decode(p.getJSONObject("body").getString("data"), Base64.URL_SAFE or Base64.NO_WRAP)
+        var cs: Charset = Charsets.UTF_8
+        val hs = p.optJSONArray("headers")
+        if (hs != null) for (i in 0 until hs.length()) {
+            val h = hs.optJSONObject(i) ?: continue
+            if (h.optString("name").equals("content-type", true)) {
+                Regex("charset=\"?([\\w-]+)", RegexOption.IGNORE_CASE).find(h.optString("value"))?.let {
+                    try { cs = Charset.forName(it.groupValues[1]) } catch (_: Exception) {}
+                }
+            }
+        }
+        return String(bytes, cs)
+    }
+
+    /**
+     * Downloads one message and turns it into small plain text here, off the page's
+     * thread, so a huge email can never freeze the page. Answers JSON
+     * {status, mail:{id, threadId, ts, from, subject, snippet, text}} or {status, body}.
+     */
+    @JavascriptInterface
+    fun fetchMail(id: String, msgId: String, token: String) {
+        if (!msgId.matches(Regex("[A-Za-z0-9]+"))) {
+            reply(id, false, "network: mã email lạ")
+            return
+        }
+        io.execute {
+            try {
+                val fields = "id,threadId,internalDate,snippet,payload(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data,parts(mimeType,headers,body/data)))))"
+                val url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/$msgId?format=full&fields=" +
+                    URLEncoder.encode(fields, "UTF-8")
+                val (code, body) = get(url, token)
+                if (code != 200) {
+                    reply(id, true, JSONObject().put("status", code).put("body", body.take(4000)).toString())
+                    return@execute
+                }
+                val g = JSONObject(body)
+                val payload = g.optJSONObject("payload")
+                var from = ""
+                var subject = ""
+                val hs = payload?.optJSONArray("headers")
+                if (hs != null) for (i in 0 until hs.length()) {
+                    val h = hs.optJSONObject(i) ?: continue
+                    when (h.optString("name").lowercase()) {
+                        "from" -> from = h.optString("value")
+                        "subject" -> subject = h.optString("value")
+                    }
+                }
+                var text = ""
+                try {
+                    val html = findPart(payload, "text/html")
+                    val plain = findPart(payload, "text/plain")
+                    text = when {
+                        html != null -> HtmlText.convert(partText(html).take(1_500_000))
+                        plain != null -> partText(plain)
+                        else -> ""
+                    }
+                } catch (_: Throwable) {
+                }
+                val mail = JSONObject()
+                    .put("id", g.optString("id", msgId))
+                    .put("threadId", g.optString("threadId", msgId))
+                    .put("ts", g.optString("internalDate", "0").toLongOrNull() ?: 0L)
+                    .put("from", from)
+                    .put("subject", subject)
+                    .put("snippet", g.optString("snippet"))
+                    .put("text", text.take(60000))
+                reply(id, true, JSONObject().put("status", 200).put("mail", mail).toString())
+            } catch (e: Throwable) {
+                reply(id, false, "network: ${e.message ?: e.javaClass.simpleName}")
+            }
         }
     }
 
