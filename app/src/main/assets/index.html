@@ -473,7 +473,7 @@ function renderBal(){
   const c=COL[x.acc]||'#0ea5e9';const ic=`<i style="background:${c}22;color:${c}">${({'Vietcombank':'VCB','Thẻ HSBC':'HSBC','Tiền mặt':'TM','Ví điện tử':'VÍ'})[x.acc]||esc(x.acc.slice(0,2).toUpperCase())}</i>`;
   if(x.debt!=null)return `<div class="bal">${ic}<span>${esc(x.acc)}<small>Dư nợ, email ${ddmm(x.ts)} ${hm(x.ts)}${x.n?' · +'+x.n+' GD':''}</small></span><b class="neg">${mk('−'+nf.format(Math.round(x.debt)))}</b></div>`;
   if(x.bal==null)return `<div class="bal">${ic}<span>${esc(x.acc)}<small>Chưa biết số dư</small></span><button class="btn ghost" data-bal="${esc(x.acc)}">Nhập số dư</button></div>`;
-  return `<div class="bal">${ic}<span>${esc(x.acc)}<small>${x.src==='notif'?'Thông báo VCB':'Nhập tay'} ${ddmm(x.ts)} ${hm(x.ts)}${x.n?' · +'+x.n+' GD':''}</small></span><b${x.bal<0&&reveal?' class="neg"':''}>${mk((x.bal<0?'−':'')+vnd(Math.abs(x.bal)).replace(' ₫',''))}</b></div>`}).join('')
+  return `<div class="bal">${ic}<span>${esc(x.acc)}<small>${x.src==='notif'?'Thông báo VCB':x.src==='stmt'?'Sao kê VCB':'Nhập tay'} ${ddmm(x.ts)} ${hm(x.ts)}${x.n?' · +'+x.n+' GD':''}</small></span><b${x.bal<0&&reveal?' class="neg"':''}>${mk((x.bal<0?'−':'')+vnd(Math.abs(x.bal)).replace(' ₫',''))}</b></div>`}).join('')
   +`<p class="hint" style="margin:6px 0 0">Số dư tính từ lần biết số dư gần nhất (thông báo VCB hoặc lần nhập tay ở mục Đối soát), cộng trừ các giao dịch sau đó.</p>`;
  el.querySelector('[data-eye]').onclick=toggleEye;
  for(const b of el.querySelectorAll('[data-bal]'))b.onclick=()=>{go('mail');$('#rAcc').value=b.dataset.bal;setTimeout(()=>{$('#rBal').scrollIntoView({block:'center'});$('#rBal').focus()},80)};
@@ -1204,7 +1204,7 @@ $('#resBtn').onclick=async()=>{let d;try{d=JSON.parse(await nb('openFile'))}catc
  if(!d||typeof d.txns!=='object'){toast('File sao lưu không hợp lệ');return}
  if(demo){demo=false;txns={}}let n=0;for(const id in d.txns)if(!txns[id]){txns[id]=d.txns[id];n++}
  if(d.meta){meta.seen=[...new Set([...(meta.seen||[]),...(d.meta.seen||[])])];meta.anchors=[...(meta.anchors||[]),...(d.meta.anchors||[])].sort((a,b)=>a.ts-b.ts);if(!meta.lastSync)meta.lastSync=d.meta.lastSync||0}
- store.flush();render();toast('Đã khôi phục '+n+' giao dịch')};
+ store.flush();render();toast('Đã nhập '+n+' giao dịch mới')};
 function renderRules(){
  const el=$('#rulesBox');const r=Object.entries(meta.rules||{});if(!r.length){el.style.display='none';return}
  el.style.display='';
