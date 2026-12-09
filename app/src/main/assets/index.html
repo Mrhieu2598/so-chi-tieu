@@ -313,7 +313,10 @@ details[open] .sumrow::after{transform:rotate(90deg)}
       <div id="nLog"></div>
     </div>
     <div class="card">
-      <h3>Bảo mật và nhắc nhở</h3>
+      <h3>Widget, bảo mật và nhắc nhở</h3>
+      <label class="f" for="wAlpha">Độ đậm nền widget ngoài màn hình: <b id="wAlphaV">100%</b></label>
+      <input type="range" id="wAlpha" min="0" max="100" step="5" value="100" style="width:100%;accent-color:#0ea5e9">
+      <p class="hint" style="margin:0 0 12px">Kéo sang trái để nền trong suốt hơn. 0% là chỉ còn chữ.</p>
       <label class="chk"><input type="checkbox" id="lockChk"> Khoá app bằng vân tay hoặc mã máy</label>
       <label class="chk"><input type="checkbox" id="notiChk"> Thông báo hạn trả thẻ HSBC và báo cáo đầu tháng</label>
       <div class="two-col"><div><label class="f" for="dueDays">Hạn trả = ngày sao kê +</label><input class="in" id="dueDays" inputmode="numeric" placeholder="25"></div>
@@ -606,6 +609,7 @@ function pushWidget(){pushReminders();
     status:c.done?'ok':c.left<0?'bad':c.left<=(+meta.dueBefore||3)?'warn':'',label:c.done?'Đã trả đủ':c.left<0?'Quá hạn':c.left===0?'Hôm nay':'Còn '+c.left+' ngày'}:null,
    bal:(()=>{const v=balances().find(x=>x.acc==='Vietcombank');return v&&v.bal!=null?short(v.bal):''})(),
    debt:(()=>{const v=balances().find(x=>x.debt!=null);return v?short(v.debt):''})(),
+   alpha:meta.wAlpha==null?100:+meta.wAlpha,
    recent:rec}));
  }catch(err){console.warn('widget',err)}
 }
@@ -873,7 +877,7 @@ function renderList(){
 function renderMail(){
  renderSkipped();renderRules();renderNotifBox();
  $('#notiChk').checked=meta.notify!==false;$('#dueDays').value=meta.dueDays||'';$('#dueBefore').value=meta.dueBefore||'';
- $('#lockChk').checked=!!(NB&&NB.getLock&&NB.getLock());
+ $('#lockChk').checked=!!(NB&&NB.getLock&&NB.getLock());{const a=meta.wAlpha==null?100:+meta.wAlpha;$('#wAlpha').value=a;$('#wAlphaV').textContent=a+'%'}
  const la=(meta.anchors||[]).slice(-1)[0];if(la&&!$('#rMsg').textContent)$('#rMsg').textContent='Mốc gần nhất: '+la.acc+' '+nf.format(la.bal)+' ₫ lúc '+new Date(la.ts).toLocaleString('vi-VN');
  $('#syncInfo').textContent=meta.lastSync?('Lần cuối: '+new Date(meta.lastSync).toLocaleString('vi-VN')+' · '+live().filter(t=>t.source==='mail').length+' giao dịch từ email'):'Chưa đồng bộ lần nào. Lần đầu có thể mất vài phút, hãy giữ app mở (màn hình sẽ không tự tắt trong lúc đồng bộ).';
  $('#qry').value=meta.q||DEFAULT_Q;$('#auto').checked=meta.auto!==false;
@@ -1215,6 +1219,8 @@ $('#repBack').onclick=()=>go('home');
 $('#notiChk').onchange=async e=>{meta.notify=e.target.checked;if(meta.notify){try{await nb('requestNotifications')}catch(err){meta.notify=false;e.target.checked=false;toast('Chưa được cấp quyền thông báo')}}store.saveMeta()};
 $('#dueDays').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueDays=n>0&&n<60?n:0;store.saveMeta();toast('Đã lưu')};
 $('#dueBefore').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueBefore=n>0&&n<20?n:0;store.saveMeta();toast('Đã lưu')};
+$('#wAlpha').oninput=e=>{$('#wAlphaV').textContent=e.target.value+'%'};
+$('#wAlpha').onchange=e=>{meta.wAlpha=+e.target.value;store.saveMeta();pushWidget();toast('Đã đổi độ trong suốt widget')};
 $('#lockChk').onchange=async e=>{const on=e.target.checked;try{await nb('setLock',on);$('#lockMsg').textContent=on?'Đã bật khoá. App sẽ hỏi vân tay mỗi khi mở lại.':'Đã tắt khoá.'}catch(err){e.target.checked=!on;$('#lockMsg').textContent=err.code==='no_biometric'?'Máy chưa cài vân tay hoặc mã khoá màn hình.':'Chưa bật được khoá.'}};
 let wipeArm=0;
 $('#wipeBtn').onclick=async()=>{if(Date.now()-wipeArm>4000){wipeArm=Date.now();$('#wipeBtn').textContent='Bấm lần nữa để xoá hết';setTimeout(()=>$('#wipeBtn').textContent='Xoá toàn bộ dữ liệu',4000);return}

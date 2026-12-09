@@ -70,7 +70,7 @@ object Widgets {
 
     fun build(ctx: Context, p: Class<*>): RemoteViews? = try {
         val d = data(ctx)
-        when (p) {
+        val rv = when (p) {
             SpendWidget::class.java -> spend(ctx, d)
             TodayWidget::class.java -> today(ctx, d)
             CategoryWidget::class.java -> cats(ctx, d)
@@ -82,6 +82,12 @@ object Widgets {
             }
             else -> null
         }
+        // background opacity chosen in the app (Gmail tab › Widget), 0–100 %
+        if (rv != null && p != QuickAddWidget::class.java) {
+            val pct = (d?.optInt("alpha", 100) ?: 100).coerceIn(0, 100)
+            rv.setInt(R.id.w_bg, "setImageAlpha", pct * 255 / 100)
+        }
+        rv
     } catch (_: Exception) { null }
 
     fun open(ctx: Context, view: String): PendingIntent {

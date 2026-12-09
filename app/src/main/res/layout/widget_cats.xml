@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_card_bg" android:orientation="vertical" android:padding="14dp">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:src="@drawable/widget_card_bg" android:importantForAccessibility="no" />
+    <LinearLayout
+     android:layout_width="match_parent" android:layout_height="match_parent"
+     android:orientation="vertical" android:padding="14dp">
     <TextView android:id="@+id/w_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:text="Chi theo danh mục" android:textColor="@color/wink" android:textSize="14sp" android:fontFamily="sans-serif-medium" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
@@ -53,3 +57,4 @@
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
+</FrameLayout>
