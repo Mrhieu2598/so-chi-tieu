@@ -7,7 +7,19 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -15,7 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.auth.api.identity.Identity
 import java.io.IOException
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     companion object {
         @Volatile
@@ -24,6 +36,19 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var web: WebView
     private lateinit var bridge: Bridge
+    private lateinit var lockView: View
+    private var unlocked = false
+    private var stoppedAt = 0L
+    private var prompting = false
+    private var startView = ""
+    private var pendingNotifId: String? = null
+
+    private val notifLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            val id = pendingNotifId ?: return@registerForActivityResult
+            pendingNotifId = null
+            if (ok) bridge.reply(id, true, "") else bridge.reply(id, false, "denied")
+        }
 
     // one pending request of each kind at a time
     private var pendingAuthId: String? = null
@@ -99,6 +124,38 @@ class MainActivity : ComponentActivity() {
 
         override fun openUrl(url: String) = openExternal(Uri.parse(url))
 
+        override fun setLock(id: String, on: Boolean) {
+            if (!on) {
+                AppLock.setEnabled(this@MainActivity, false)
+                applySecureFlag()
+                bridge.reply(id, true, "")
+                return
+            }
+            if (!AppLock.available(this@MainActivity)) {
+                bridge.reply(id, false, "no_biometric")
+                return
+            }
+            AppLock.prompt(this@MainActivity, "Xác nhận bật khoá") { ok ->
+                if (ok) {
+                    AppLock.setEnabled(this@MainActivity, true)
+                    unlocked = true
+                    applySecureFlag()
+                    bridge.reply(id, true, "")
+                } else bridge.reply(id, false, "canceled")
+            }
+        }
+
+        override fun requestNotifications(id: String) {
+            if (Reminders.canNotify(this@MainActivity) || Build.VERSION.SDK_INT < 33) {
+                bridge.reply(id, true, "")
+                return
+            }
+            pendingNotifId = id
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        override fun consumeStartView(): String = startView.also { startView = "" }
+
         override fun keepAwake(on: Boolean) {
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -111,7 +168,15 @@ class MainActivity : ComponentActivity() {
         Pages.setup(this, web) { openExternal(it) }
         bridge = Bridge(this, web, host)
         web.addJavascriptInterface(bridge, "AndroidBridge")
-        setContentView(web)
+        lockView = buildLockView()
+        setContentView(FrameLayout(this).apply {
+            addView(web, FrameLayout.LayoutParams(-1, -1))
+            addView(lockView, FrameLayout.LayoutParams(-1, -1))
+        })
+        lockView.visibility = if (AppLock.enabled(this)) View.VISIBLE else View.GONE
+        applySecureFlag()
+        startView = intent?.getStringExtra("view") ?: ""
+        Reminders.schedule(applicationContext)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -123,6 +188,70 @@ class MainActivity : ComponentActivity() {
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl(Pages.START_URL)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val v = intent.getStringExtra("view") ?: return
+        web.evaluateJavascript("window.__go&&window.__go(${org.json.JSONObject.quote(v)})", null)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // ask again after the app was in the background for more than 30 seconds
+        if (AppLock.enabled(this) && (!unlocked || SystemClock.elapsedRealtime() - stoppedAt > 30_000)) {
+            unlocked = false
+            lockView.visibility = View.VISIBLE
+            lockView.post { askUnlock() }
+        }
+    }
+
+    override fun onStop() {
+        stoppedAt = SystemClock.elapsedRealtime()
+        super.onStop()
+    }
+
+    private fun askUnlock() {
+        if (prompting) return
+        if (!AppLock.available(this)) { // lock set but screen lock removed: do not lock the person out
+            unlocked = true
+            lockView.visibility = View.GONE
+            return
+        }
+        prompting = true
+        AppLock.prompt(this, "Mở khoá Sổ chi tiêu") { ok ->
+            prompting = false
+            if (ok) {
+                unlocked = true
+                lockView.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun applySecureFlag() {
+        if (AppLock.enabled(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    private fun buildLockView(): View {
+        val bg = ContextCompat.getColor(this, R.color.bg)
+        val dark = (Color.red(bg) + Color.green(bg) + Color.blue(bg)) < 384
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(bg)
+            isClickable = true
+            addView(TextView(context).apply {
+                text = "Sổ chi tiêu đang khoá"
+                textSize = 20f
+                setTextColor(if (dark) Color.WHITE else Color.BLACK)
+                gravity = Gravity.CENTER
+            })
+            addView(Button(context).apply {
+                text = "Mở khoá"
+                setOnClickListener { askUnlock() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 32 })
+        }
     }
 
     override fun onResume() {

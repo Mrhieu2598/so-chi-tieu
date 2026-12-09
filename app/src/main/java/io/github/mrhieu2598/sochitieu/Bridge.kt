@@ -36,6 +36,9 @@ class Bridge(
         fun openFile(id: String)
         fun openUrl(url: String)
         fun keepAwake(on: Boolean)
+        fun setLock(id: String, on: Boolean)
+        fun requestNotifications(id: String)
+        fun consumeStartView(): String
     }
 
     companion object {
@@ -256,6 +259,31 @@ class Bridge(
         val h = host ?: return
         main.post { h.keepAwake(on) }
     }
+
+    /** Card due date and monthly report for notifications (JSON built by the page). */
+    @JavascriptInterface
+    fun setReminders(json: String) {
+        Reminders.save(ctx.applicationContext, json)
+    }
+
+    @JavascriptInterface
+    fun requestNotifications(id: String) {
+        val h = host ?: return reply(id, false, "io: không có giao diện")
+        main.post { h.requestNotifications(id) }
+    }
+
+    @JavascriptInterface
+    fun getLock(): Boolean = AppLock.enabled(ctx)
+
+    @JavascriptInterface
+    fun setLock(id: String, on: Boolean) {
+        val h = host ?: return reply(id, false, "io: không có giao diện")
+        main.post { h.setLock(id, on) }
+    }
+
+    /** A screen the app was opened for (for example "report" from a notification). */
+    @JavascriptInterface
+    fun startView(): String = host?.consumeStartView() ?: ""
 
     /** Turns the hourly background Gmail sync on or off. */
     @JavascriptInterface
