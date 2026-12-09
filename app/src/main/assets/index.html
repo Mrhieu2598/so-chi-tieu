@@ -479,6 +479,7 @@ const withTimeout=(p,ms)=>new Promise((res,rej)=>{let used=0,last=Date.now();con
 /* ---------- HSBC card: statement and due date ---------- */
 const DAY=864e5;
 const ddmm=ts=>{const d=new Date(ts);return pad(d.getDate())+'/'+pad(d.getMonth()+1)};
+const CARDPAY=/hsbc|the tin dung|credit card|tra no the|thanh toan the|tt the|tra the|card payment/i;
 function cardDue(){
  const st=(meta.stmts||[]).slice(-1)[0];if(!st)return null;
  const due=new Date(st);due.setDate(due.getDate()+(+meta.dueDays||25));due.setHours(9,0,0,0);
@@ -514,7 +515,10 @@ function balances(){
   out.push({acc,bal:b,ts:a.ts,src:a.src||'tay',n});
  }
  let h=null;for(const t of L)if(t.kind==='hsbc'&&t.debt!=null&&(!h||t.ts>h.ts))h=t;
- if(h){let d=h.debt,n=0;for(const t of L)if(t.acc==='Thẻ HSBC'&&t.ts>h.ts&&t.amount){d+=t.type==='expense'?t.amount:-t.amount;n++}
+ if(h){let d=h.debt,n=0;for(const t of L)if(t.ts>h.ts&&t.amount){
+   if(t.acc==='Thẻ HSBC'){d+=t.type==='expense'?t.amount:-t.amount;n++}
+   else if(t.type==='transfer'&&t.cat==='tt'){d-=t.amount;n++} // paid from VCB or another account
+  }
   out.push({acc:'Thẻ HSBC',debt:Math.max(d,0),ts:h.ts,src:'hsbc',n})}
  return out;
 }
@@ -601,7 +605,7 @@ function applyNotif(p){
  }
  const d=p.desc;const pd=plain(d);let type,cat;
  if(p.sign==='+'){type='income';cat=/hoan tien|refund|hoan tra/.test(pd)?'ho':/luong|salary/.test(pd)?'lu':'nt'}
- else if(/hsbc|the tin dung|credit card/.test(pd)){type='transfer';cat='tt'}
+ else if(CARDPAY.test(pd)){type='transfer';cat='tt'}
  else{type='expense';const g=guessCat(d,'expense');cat=g==='kh'?'ck':g}
  const t={id,source:'notif',kind:'notif',type,cat,amount:p.amount,ts:p.ts,acc:'Vietcombank',created:Date.now(),
   name:(p.sign==='+'?'Nhận tiền':'Chi')+(d?' · '+shorten(d):' (VCB)'),note:d,merchant:d,bal:p.bal,
@@ -1032,7 +1036,7 @@ function parseMail(m){
   const ts=tm?dmy(tm[3]+' '+tm[1]+':'+tm[2]):mailTs;
   const ben=pick(/Beneficiary Name\s*\*?\s*\|\s*([^|]+?)\s*\|/,body);const rem=pick(/Remitter.s name\s*\*?\s*\|\s*([^|]+?)\s*\|/,body);
   const bank=pick(/Beneficiary Bank Name\s*\*?\s*\|\s*([^|]+?)\s*\|/,body);const det=pick(/Details of Payment\s*\*?\s*\|\s*([^|]+?)\s*\|/,body);
-  const isQR=/QR Pay/i.test(det);const toCard=/hsbc|the tin dung|credit card/i.test(plain(ben+' '+bank+' '+det));
+  const isQR=/QR Pay/i.test(det);const toCard=CARDPAY.test(plain(ben+' '+bank+' '+det));
   let type='expense',cat;
   if(toCard){type='transfer';cat='tt'}else if(ben&&rem&&plain(ben)===plain(rem)){type='transfer';cat='nb'}
   else cat=isQR?guessCat(ben+' '+det,'expense'):guessCat(ben+' '+det,'expense')==='kh'?'ck':guessCat(ben+' '+det,'expense');
@@ -1105,6 +1109,9 @@ function inferCard(){
    const charge=live().find(x=>x.kind==='hsbc'&&x.type==='expense'&&Math.abs(x.amount-gap)<=1&&x.ts<b.ts&&b.ts-x.ts<45*864e5);
    const paid=live().find(x=>x.type==='transfer'&&x.cat==='tt'&&Math.abs(x.amount-gap)<=1&&x.ts>a.ts-864e5&&x.ts<b.ts+864e5);
    if(paid)continue;
+   // a VCB payment that was read as an ordinary expense: turn it into the card payment instead of adding a second entry
+   const mis=live().find(x=>x.type==='expense'&&x.acc!=='Thẻ HSBC'&&!x.edited&&Math.abs(x.amount-gap)<=1&&x.ts>a.ts-864e5&&x.ts<b.ts+864e5);
+   if(mis&&!charge){mis.type='transfer';mis.cat='tt';mis.review=true;store.put(mis);log('≈ Nhận ra trả nợ thẻ: '+(mis.name||'')+' '+nf.format(mis.amount)+' ₫');continue}
    t=charge?Object.assign(base,{type:'income',cat:'ho',name:'Hoàn tiền '+(charge.name||'thẻ HSBC')}):Object.assign(base,{type:'transfer',cat:'tt',name:'Tiền vào thẻ HSBC (trả nợ thẻ)'});
   }else t=Object.assign(base,{type:'expense',cat:'kh',name:'Phí/lãi thẻ hoặc giao dịch thiếu email'});
   txns[id]=t;store.put(t);log('≈ '+t.name+': '+nf.format(t.amount)+' ₫');
