@@ -747,20 +747,31 @@ function drawWd(){
   h+=`<text x="${cx.toFixed(1)}" y="${H-4}" text-anchor="middle" font-size="12" fill="var(--mute)">${WD[order[k]]}</text>`});
  s.innerHTML=h;
 }
+let daySel=-1;
 function drawDays(){
  const s=$('#dayChart');const W=s.clientWidth,H=s.clientHeight;if(!W)return;
  const dim=new Date(cur.getFullYear(),cur.getMonth()+1,0).getDate();const v=new Array(dim).fill(0);
  for(const t of live())if(counts(t)&&t.type==='expense'&&inMonth(t,cur))v[new Date(t.ts).getDate()-1]+=t.amount;
- const mx=Math.max(...v,1);const top=18,bot=20,gap=W<400?2:3;const bw=(W-gap*(dim-1))/dim;
+ const mx=Math.max(...v,1);const top=30,bot=20,gap=W<400?2:3;const bw=(W-gap*(dim-1))/dim;const ch=H-top-bot;
  const now=new Date();const isCur=now.getFullYear()===cur.getFullYear()&&now.getMonth()===cur.getMonth();
  const days=isCur?now.getDate():dim;const avg=v.slice(0,days).reduce((a,b)=>a+b,0)/Math.max(days,1);
+ // a few very big days should not flatten all the others: cap the scale and mark the cut bars
+ const nz=v.filter(x=>x>0).sort((a,b)=>a-b);const q=f=>nz.length?nz[Math.min(nz.length-1,Math.floor(f*(nz.length-1)))]:0;
+ let cap=mx;if(nz.length>=4){const c=Math.max(q(.8)*1.6,avg*1.5);if(c<mx*.8)cap=c}
+ const Y=x=>Math.min(x,cap)/cap*ch;
  let h='';const mi=v.indexOf(mx);
- v.forEach((x,k)=>{const bh=x?Math.max(2,(H-top-bot)*x/mx):1.5;const X=k*(bw+gap);h+=`<rect x="${X.toFixed(1)}" y="${(H-bot-bh).toFixed(1)}" width="${Math.max(bw,1).toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="currentColor" opacity="${isCur&&k+1>days?.15:(k===mi?1:.55)}"/>`});
- const ay=H-bot-(H-top-bot)*avg/mx;
- if(avg>0)h+=`<line x1="0" x2="${W}" y1="${ay}" y2="${ay}" stroke="currentColor" stroke-dasharray="3 3" opacity=".6"/><text x="${W}" y="${ay-5}" text-anchor="end" font-size="12" fill="currentColor">TB ${short(avg)}/ngày</text>`;
- if(mx>1){const X=mi*(bw+gap)+bw/2;h+=`<text x="${Math.min(Math.max(X,24),W-24)}" y="${top-5}" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">${short(mx)}</text>`}
+ v.forEach((x,k)=>{const cut=x>cap;const bh=x?Math.max(6,Y(x)):1.5;const X=k*(bw+gap);const y=H-bot-bh;
+  const op=isCur&&k+1>days?.15:(k===daySel?1:cut?.95:.6);
+  h+=`<rect x="${X.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(bw,1).toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="currentColor" opacity="${op}"/>`;
+  if(cut){const yy=y+10;h+=`<path d="M${(X-1).toFixed(1)} ${yy+2} L${(X+bw+1).toFixed(1)} ${yy-2}" stroke="#0ea5e9" stroke-width="3"/><text x="${Math.min(Math.max(X+bw/2,16),W-16).toFixed(1)}" y="${(y-4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">${short(x)}</text>`}
+ });
+ const ay=H-bot-Y(avg);
+ if(avg>0)h+=`<line x1="0" x2="${W}" y1="${ay}" y2="${ay}" stroke="currentColor" stroke-dasharray="3 3" opacity=".6"/><text x="0" y="${ay-5}" font-size="11" fill="currentColor" opacity=".9">TB ${short(avg)}/ngày</text>`;
+ if(daySel>=0&&daySel<dim){const X=daySel*(bw+gap)+bw/2;h+=`<g><rect x="${Math.min(Math.max(X-48,0),W-96)}" y="0" width="96" height="22" rx="8" fill="rgb(0 0 0/.25)"/><text x="${Math.min(Math.max(X,48),W-48)}" y="15" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">Ngày ${daySel+1}: ${short(v[daySel])}</text></g>`}
+ else if(mx>1&&cap===mx){const X=mi*(bw+gap)+bw/2;h+=`<text x="${Math.min(Math.max(X,24),W-24)}" y="${top-6}" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">${short(mx)}</text>`}
  for(const d of [1,8,15,22,dim]){const X=(d-1)*(bw+gap)+bw/2;h+=`<text x="${Math.min(Math.max(X,6),W-8)}" y="${H-4}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".7">${d}</text>`}
  s.innerHTML=h;
+ s.onclick=e=>{const r=s.getBoundingClientRect();const k=Math.floor((e.clientX-r.left)/(bw+gap));daySel=k===daySel||k<0||k>=dim?-1:k;drawDays()};
 }
 const chartRO=new ResizeObserver(()=>{if(view==='home')drawCharts()});for(const id of ['#dayChart','#cumChart','#sixChart','#wdChart'])chartRO.observe($(id));
 
@@ -807,8 +818,8 @@ function renderMail(){
 /* ---------- navigation ---------- */
 function go(v){view=v;for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v);for(const t of document.querySelectorAll('.tab[data-v]'))t.setAttribute('aria-current',t.dataset.v===v?'page':'false');try{history.replaceState(null,'','#'+{home:'tong-quan',list:'giao-dich',mail:'gmail',report:'bao-cao'}[v])}catch(e){}window.scrollTo(0,0);render()}
 for(const t of document.querySelectorAll('.tab[data-v]'))t.onclick=()=>{if(t.dataset.v!=='list')catFilter=null;go(t.dataset.v)};
-$('#mprev').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);render()};
-$('#mnext').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);render()};
+$('#mprev').onclick=()=>{daySel=-1;cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);render()};
+$('#mnext').onclick=()=>{daySel=-1;cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);render()};
 $('#q').oninput=()=>renderList();
 
 /* ---------- form ---------- */
