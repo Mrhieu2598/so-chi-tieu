@@ -227,6 +227,48 @@ class Bridge(
         }
     }
 
+    // ---------- AI assistant (Gemini). The API key stays in app-private storage, never in the page. ----------
+    private fun aiPrefs() = ctx.getSharedPreferences("ai", android.content.Context.MODE_PRIVATE)
+
+    @JavascriptInterface
+    fun hasAiKey(): Boolean = !aiPrefs().getString("key", null).isNullOrBlank()
+
+    @JavascriptInterface
+    fun setAiKey(key: String) {
+        val k = key.trim()
+        if (k.isEmpty()) aiPrefs().edit().remove("key").apply() else aiPrefs().edit().putString("key", k).apply()
+    }
+
+    @JavascriptInterface
+    fun gemini(id: String, model: String, body: String) {
+        val key = aiPrefs().getString("key", null)
+        if (key.isNullOrBlank()) return reply(id, false, "no_key: chưa có API key")
+        if (!Regex("^[a-z0-9.\\-]{3,60}$").matches(model)) return reply(id, false, "bad_model")
+        io.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 20000
+                    readTimeout = 90000
+                    setRequestProperty("x-goog-api-key", key)
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val resp = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                reply(id, true, JSONObject().put("status", code).put("body", resp).toString())
+            } catch (e: Exception) {
+                reply(id, false, "network: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
     @JavascriptInterface
     fun saveFile(id: String, name: String, mime: String, content: String) {
         val h = host ?: return reply(id, false, "io: không có giao diện")

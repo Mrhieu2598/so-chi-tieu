@@ -119,7 +119,7 @@ textarea.in{min-height:90px;font-family:ui-monospace,monospace;font-size:13px}
 .st{font:600 12px Inter;border-radius:99px;padding:2px 10px;background:var(--soft);color:var(--mute)}
 .st.ok{background:#10b98122;color:var(--inc)}.st.warn{background:#f9731622;color:#ea580c}.st.bad{background:#ef444422;color:var(--red)}
 .tabs{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));padding:0;border:0;border-radius:24px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);box-shadow:0 8px 28px -10px rgb(16 24 40/.28),0 0 0 1px var(--line)}
-.tabs nav{grid-template-columns:repeat(3,minmax(0,1fr));padding:6px}
+.tabs nav{grid-template-columns:repeat(4,minmax(0,1fr));padding:6px}
 .tab{min-height:56px;padding:4px 0;gap:3px;font-size:11.5px;border-radius:18px}
 .tab .ti{width:52px;height:30px;border-radius:99px;display:grid;place-items:center;transition:background .2s}
 .tab .ti svg{width:22px;height:22px}
@@ -127,8 +127,28 @@ textarea.in{min-height:90px;font-family:ui-monospace,monospace;font-size:13px}
 .tab[aria-current=page] .ti{background:color-mix(in srgb,var(--pri) 16%,transparent)}
 .fabx{position:fixed;right:max(18px,calc(50% - 262px));bottom:calc(92px + env(safe-area-inset-bottom,0px));width:58px;height:58px;border:0;border-radius:20px;background:var(--grad);color:#fff;display:grid;place-items:center;cursor:pointer;z-index:6;box-shadow:0 10px 24px -8px rgb(14 165 233/.7);transition:transform .15s,opacity .2s}
 .fabx:active{transform:scale(.94)}
-body[data-v=mail] .fabx,body[data-v=report] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
+body[data-v=mail] .fabx,body[data-v=report] .fabx,body[data-v=ai] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
 .app{padding-bottom:calc(170px + env(safe-area-inset-bottom,0px))}
+.steps{margin:12px 0;padding-left:20px;color:var(--ink);font-size:14px;display:grid;gap:6px}
+.steps a{color:var(--pri);font-weight:600}
+.aimsgs{display:flex;flex-direction:column;gap:10px;padding:8px 16px 90px}
+.ab{max-width:86%;padding:10px 14px;border-radius:18px;font-size:15px;line-height:1.45;word-wrap:break-word}
+.ab.me{align-self:flex-end;background:var(--grad);color:#fff;border-bottom-right-radius:6px}
+.ab.bot{align-self:flex-start;background:var(--card);box-shadow:var(--shadow);border-bottom-left-radius:6px}
+.ab.err{color:var(--red)}
+.ab.card{align-self:stretch;max-width:none;background:var(--card);box-shadow:var(--shadow);border:1px solid var(--line)}
+.ab.card .al{padding:8px 0;border-top:1px solid var(--line);font-size:14px}.ab.card .al:first-of-type{margin-top:6px}
+.ab.card small{color:var(--mute)}
+.ab .aa{display:flex;gap:8px;margin-top:10px}.ab .aa .btn{flex:1;min-height:42px;padding:8px}
+.btn.dred{background:var(--red);color:#fff}
+.ab.typing{display:flex;gap:4px;padding:14px}.ab.typing i{width:7px;height:7px;border-radius:50%;background:var(--mute);animation:aid 1s infinite}
+.ab.typing i:nth-child(2){animation-delay:.15s}.ab.typing i:nth-child(3){animation-delay:.3s}
+@keyframes aid{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+.aibar{position:fixed;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom,0px));max-width:536px;margin:0 auto;display:flex;gap:8px;align-items:center;background:var(--card);border-radius:22px;padding:6px;box-shadow:0 8px 28px -10px rgb(16 24 40/.28),0 0 0 1px var(--line);z-index:6}
+.aibar .in{border:0;background:var(--soft);min-height:44px;border-radius:16px}
+.aibar .btn{min-height:44px;width:48px;padding:0;display:grid;place-items:center;border-radius:16px;flex:none}
+.aibar .ib{flex:none;width:40px;height:40px;color:var(--mute)}
+body:not([data-v=ai]) .aibar{display:none!important}
 .gh{font:600 12px Inter,sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;margin:22px 30px 8px}
 .card.sync .sh{display:flex;gap:12px;align-items:center}
 .sic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--grad);color:#fff;flex:none}
@@ -304,6 +324,21 @@ details[open] .sumrow::after{transform:rotate(90deg)}
     <div id="recent"></div>
   </section>
 
+  <section class="view" id="v-ai">
+    <div class="card" id="aiSetup" style="display:none">
+      <div class="sh"><span class="sic"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2l1.8 5.4L19 9l-5.2 1.6L12 16l-1.8-5.4L5 9l5.2-1.6z"/><path d="M19 14l.9 2.6L22 17.5l-2.1.9L19 21l-.9-2.6L16 17.5l2.1-.9z"/></svg></span>
+        <div><h3>Bật trợ lý AI (Gemini)</h3><p>Miễn phí, dùng API key của chính bạn.</p></div></div>
+      <ol class="steps">
+        <li>Mở <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a> và đăng nhập Google.</li>
+        <li>Bấm <b>Create API key</b> (Tạo khoá API), rồi bấm sao chép.</li>
+        <li>Dán vào ô dưới đây và bấm Lưu.</li>
+      </ol>
+      <div class="two-col" style="grid-template-columns:1fr auto"><input class="in" id="aiKey" type="password" placeholder="Dán API key (AIza…)" autocomplete="off" spellcheck="false"><button class="btn" id="aiKeySave">Lưu</button></div>
+      <p class="hint">Key chỉ lưu trong app trên máy này, không nằm trong file sao lưu. Khi hỏi, app gửi câu hỏi và các giao dịch liên quan tới Google Gemini để xử lý; với gói miễn phí Google có thể dùng nội dung này để cải thiện dịch vụ.</p>
+    </div>
+    <div id="aiMsgs" class="aimsgs"></div>
+    <form id="aiBar" class="aibar" style="display:none"><button type="button" class="ib" id="aiClear" aria-label="Cuộc trò chuyện mới"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input class="in" id="aiIn" placeholder="Nhập lệnh, ví dụ: ăn trưa 45k" autocomplete="off"><button class="btn" id="aiSend" aria-label="Gửi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
+  </section>
   <section class="view" id="v-report"><div id="repBody"></div>
     <div class="acts" style="margin:16px"><button class="btn ghost" id="repBack">Về tổng quan</button></div></section>
 
@@ -372,6 +407,11 @@ details[open] .sumrow::after{transform:rotate(90deg)}
     </div>
     <div class="card" id="rulesBox" style="display:none"></div>
 
+    <h4 class="gh">Trợ lý AI</h4>
+    <div class="card list">
+      <div class="li"><span>Gemini<small id="aiKeyRow">Chưa có API key</small></span><button class="btn ghost" id="aiKeyDel" style="min-height:38px;padding:6px 14px;display:none">Xoá key</button></div>
+    </div>
+
     <h4 class="gh">Dữ liệu</h4>
     <div class="card">
       <p id="storeInfo" style="margin-top:0">Đang kết nối nơi lưu…</p>
@@ -386,6 +426,7 @@ details[open] .sumrow::after{transform:rotate(90deg)}
 <div class="tabs"><nav>
   <button class="tab" data-v="home" aria-current="page"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></span>Tổng quan</button>
   <button class="tab" data-v="list"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>Giao dịch</button>
+  <button class="tab" data-v="ai"><span class="ti"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 5.4L19 9l-5.2 1.6L12 16l-1.8-5.4L5 9l5.2-1.6z"/><path d="M19 14l.9 2.6L22 17.5l-2.1.9L19 21l-.9-2.6L16 17.5l2.1-.9z"/></svg></span>Trợ lý</button>
   <button class="tab" data-v="mail"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>Cài đặt</button>
 </nav></div>
 
@@ -500,7 +541,7 @@ function toggleEye(k){reveal[k]=!reveal[k];clearTimeout(revT[k]);
  // amounts stay visible for 10 seconds only
  if(reveal[k])revT[k]=setTimeout(()=>{reveal[k]=false;k==='hero'?renderHero():renderBal()},10000);
  if(k==='hero')renderHero();else renderBal()}
-window.__sessionEnd=()=>{for(const k in reveal){reveal[k]=false;clearTimeout(revT[k])}if($('#sheet').classList.contains('on'))closeForm();catFilter=null;go('home')};
+window.__sessionEnd=()=>{for(const k in reveal){reveal[k]=false;clearTimeout(revT[k])}if(typeof aiHist!=='undefined'){aiHist=[];$('#aiMsgs').innerHTML=''}if($('#sheet').classList.contains('on'))closeForm();catFilter=null;go('home')};
 
 /* current balances: latest known balance (typed in, or from a VCB notification), then every entry after it */
 const hm=ts=>{const d=new Date(ts);return pad(d.getHours())+':'+pad(d.getMinutes())};
@@ -770,10 +811,10 @@ function sums(d){let e=0,i=0;for(const t of live())if(counts(t)&&inMonth(t,d)){i
 /* ---------- render ---------- */
 function render(){
  $('#mlbl').textContent='Tháng '+(cur.getMonth()+1)+'/'+cur.getFullYear();
- $('#mpick').style.visibility=view==='mail'?'hidden':'visible';
- $('#ttl').textContent={home:'Tổng quan',list:'Giao dịch',mail:'Cài đặt',report:'Báo cáo tháng'}[view];
+ $('#mpick').style.visibility=view==='mail'||view==='ai'?'hidden':'visible';
+ $('#ttl').textContent={home:'Tổng quan',list:'Giao dịch',mail:'Cài đặt',report:'Báo cáo tháng',ai:'Trợ lý'}[view];
  renderBanner();
- if(view==='home')renderHome();if(view==='list')renderList();if(view==='mail')renderMail();if(view==='report')renderReport();
+ if(view==='home')renderHome();if(view==='list')renderList();if(view==='mail')renderMail();if(view==='report')renderReport();if(view==='ai'||view==='mail')renderAi();
 }
 function renderBanner(){
  const b=$('#banner');
@@ -953,7 +994,7 @@ function renderMail(){
 }
 
 /* ---------- navigation ---------- */
-function go(v){view=v;document.body.dataset.v=v;for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v);for(const t of document.querySelectorAll('.tab[data-v]'))t.setAttribute('aria-current',t.dataset.v===v?'page':'false');try{history.replaceState(null,'','#'+{home:'tong-quan',list:'giao-dich',mail:'gmail',report:'bao-cao'}[v])}catch(e){}window.scrollTo(0,0);render()}
+function go(v){view=v;document.body.dataset.v=v;for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v);for(const t of document.querySelectorAll('.tab[data-v]'))t.setAttribute('aria-current',t.dataset.v===v?'page':'false');try{history.replaceState(null,'','#'+{home:'tong-quan',list:'giao-dich',mail:'gmail',report:'bao-cao',ai:'tro-ly'}[v])}catch(e){}window.scrollTo(0,0);render()}
 for(const t of document.querySelectorAll('.tab[data-v]'))t.onclick=()=>{if(t.dataset.v!=='list')catFilter=null;go(t.dataset.v)};
 $('#mprev').onclick=()=>{daySel=-1;cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);render()};
 $('#mnext').onclick=()=>{daySel=-1;cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);render()};
@@ -1285,7 +1326,7 @@ function renderRules(){
 }
 $('#repBtn').onclick=()=>go('report');
 $('#nBtn').onclick=()=>{if(NB&&NB.openNotifAccess)NB.openNotifAccess();else toast('Chỉ có trên app Android')};
-window.__go=v=>{if(v==='add'){openForm(null);return}if(['home','list','mail','report'].includes(v))go(v)};
+window.__go=v=>{if(v==='add'){openForm(null);return}if(['home','list','mail','report','ai'].includes(v))go(v)};
 $('#repBack').onclick=()=>go('home');
 $('#notiChk').onchange=async e=>{meta.notify=e.target.checked;if(meta.notify){try{await nb('requestNotifications')}catch(err){meta.notify=false;e.target.checked=false;toast('Chưa được cấp quyền thông báo')}}store.saveMeta()};
 $('#dueDays').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueDays=n>0&&n<60?n:0;store.saveMeta();toast('Đã lưu')};
@@ -1297,6 +1338,157 @@ $('#lockChk').onchange=async e=>{const on=e.target.checked;try{await nb('setLock
 let wipeArm=0;
 $('#wipeBtn').onclick=async()=>{if(Date.now()-wipeArm>4000){wipeArm=Date.now();$('#wipeBtn').textContent='Bấm lần nữa để xoá hết';setTimeout(()=>$('#wipeBtn').textContent='Xoá toàn bộ dữ liệu',4000);return}
  await store.wipe();txns={};meta={lastSync:0,seen:[],q:DEFAULT_Q,auto:true};demo=false;$('#wipeBtn').textContent='Xoá toàn bộ dữ liệu';render();toast('Đã xoá toàn bộ dữ liệu')};
+
+/* ---------- AI assistant (Gemini, the person's own free API key) ---------- */
+const AI_MODELS=['gemini-3.5-flash','gemini-flash-latest','gemini-2.5-flash'];
+let aiHist=[],aiBusy=false,aiModelIx=0;
+const CAT_IDS=Object.keys(CAT);
+const AI_TOOLS=[{functionDeclarations:[
+ {name:'add_transaction',description:'Thêm một giao dịch mới. App sẽ hiện thẻ để người dùng bấm xác nhận trước khi lưu.',parameters:{type:'object',properties:{
+  type:{type:'string',enum:['expense','income','transfer'],description:'expense = khoản chi, income = khoản thu, transfer = chuyển nội bộ hoặc trả thẻ tín dụng'},
+  amount:{type:'number',description:'Số tiền VND, số nguyên dương. 50k = 50000, 1tr2 = 1200000'},
+  category:{type:'string',enum:CAT_IDS,description:'Mã danh mục: '+CAT_IDS.map(k=>k+'='+CAT[k].name).join(', ')},
+  name:{type:'string',description:'Tên ngắn của giao dịch, ví dụ "Ăn sáng"'},
+  note:{type:'string',description:'Ghi chú, có thể bỏ trống'},
+  date:{type:'string',description:'Thời điểm "YYYY-MM-DD HH:mm" giờ Việt Nam. Bỏ trống nếu là bây giờ'},
+  account:{type:'string',description:'Tài khoản: Vietcombank, Thẻ HSBC, Tiền mặt, Ví điện tử hoặc Khác. Mặc định Tiền mặt'}},required:['type','amount','category']}},
+ {name:'find_transactions',description:'Tìm giao dịch (mới nhất trước, tối đa 40) để trả lời câu hỏi, hoặc để lấy id trước khi sửa/xoá. Trả về cả tổng tiền của mọi kết quả khớp.',parameters:{type:'object',properties:{
+  from:{type:'string',description:'Từ ngày YYYY-MM-DD'},to:{type:'string',description:'Đến hết ngày YYYY-MM-DD'},
+  type:{type:'string',enum:['expense','income','transfer']},category:{type:'string',enum:CAT_IDS},
+  text:{type:'string',description:'Chữ có trong tên, ghi chú hoặc tài khoản'},min_amount:{type:'number'},max_amount:{type:'number'}}}},
+ {name:'month_summary',description:'Tổng thu, tổng chi và chi theo danh mục của một tháng',parameters:{type:'object',properties:{month:{type:'string',description:'YYYY-MM'}},required:['month']}},
+ {name:'get_balances',description:'Số dư ước tính hiện tại của các tài khoản và dư nợ thẻ HSBC, kèm hạn trả thẻ',parameters:{type:'object',properties:{}}},
+ {name:'update_transaction',description:'Sửa một giao dịch theo id (lấy id bằng find_transactions). App hiện thẻ xác nhận.',parameters:{type:'object',properties:{
+  id:{type:'string'},type:{type:'string',enum:['expense','income','transfer']},amount:{type:'number'},category:{type:'string',enum:CAT_IDS},
+  name:{type:'string'},note:{type:'string'},date:{type:'string',description:'YYYY-MM-DD HH:mm'},account:{type:'string'}},required:['id']}},
+ {name:'delete_transactions',description:'Xoá các giao dịch theo id (lấy id bằng find_transactions). App hiện thẻ xác nhận.',parameters:{type:'object',properties:{ids:{type:'array',items:{type:'string'}}},required:['ids']}},
+ {name:'delete_before',description:'Xoá mọi giao dịch có ngày trước ngày 1 của tháng chỉ định. App hiện thẻ xác nhận.',parameters:{type:'object',properties:{month:{type:'string',description:'YYYY-MM. Ví dụ "2026-06" xoá mọi giao dịch trước 01/06/2026'}},required:['month']}},
+ {name:'open_screen',description:'Mở một màn hình của app cho người dùng',parameters:{type:'object',properties:{screen:{type:'string',enum:['home','list','report','mail','add']}},required:['screen']}}
+]}];
+const AI_HELP=`Sổ chi tiêu là app ghi chi tiêu cá nhân trên Android, dữ liệu chỉ lưu trên điện thoại.
+- Tab Tổng quan: số đã chi trong tháng, thu nhập, "Thu − chi", biểu đồ chi từng ngày (chạm cột để xem số), số dư hiện tại, thẻ HSBC, danh mục, chi luỹ kế, 6 tháng (nút Chi/Thu), chi theo thứ, nơi chi nhiều, theo tài khoản. Mũi tên trên cùng đổi tháng. Nút "Xem báo cáo tháng".
+- Con mắt: hiện số tiền 10 giây rồi tự ẩn; mỗi con mắt chỉ tác dụng lên khung chứa nó.
+- Tab Giao dịch: danh sách theo tháng, ô tìm kiếm, bộ lọc (Chi, Thu, Chuyển, Từ email, Thông báo, Tự thêm, Đã sửa, Cần xem, Suy ra). Chạm một giao dịch để sửa/xoá. Sửa danh mục một giao dịch từ email thì app nhớ và tự áp cho lần sau.
+- Nút + tròn ở góc phải: thêm giao dịch tay.
+- Tab Cài đặt: Đồng bộ Gmail (đọc biên lai Vietcombank, thông báo thẻ HSBC, Shopee, TikTok Shop), tự đồng bộ mỗi giờ, đọc thông báo biến động số dư VCB (cần cấp quyền), Đối soát số dư (nhập số dư thật để app suy ra tiền vào/ra thiếu), hạn trả thẻ HSBC = ngày sao kê + 25 ngày (sửa được) và nhắc trước 3 ngày, khoá vân tay, phiên làm việc (không thao tác 1 phút thì khoá lại), độ đậm nền widget, Xuất CSV, Sao lưu, Khôi phục (gộp file sao lưu, không mất dữ liệu cũ), Xoá toàn bộ.
+- Trả nợ thẻ từ VCB được tính là chuyển (danh mục "Trả thẻ tín dụng"), không tính vào chi và làm giảm dư nợ thẻ.
+- Widget ngoài màn hình: Chi tiêu tháng, Hôm nay, Danh mục, Thẻ HSBC, Giao dịch gần đây, Thêm nhanh. Nhấn giữ màn hình chính › Widget › Sổ chi tiêu.
+- Cập nhật app qua Obtainium.`;
+function aiSys(){const n=new Date();
+ return `Bạn là trợ lý trong app Sổ chi tiêu. Luôn trả lời tiếng Việt, ngắn gọn, thân thiện, xưng "mình" và gọi người dùng là "bạn".
+Bây giờ là ${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())} ${pad(n.getHours())}:${pad(n.getMinutes())} (giờ Việt Nam), thứ ${['CN','2','3','4','5','6','7'][n.getDay()]}.
+Dùng công cụ để đọc hoặc thay đổi dữ liệu; đừng bịa số liệu. Khi thêm/sửa/xoá, app sẽ tự hỏi người dùng xác nhận: chỉ nói đã xong khi công cụ trả về ok. Nếu bị huỷ thì nói ngắn là đã huỷ.
+Nếu câu lệnh thiếu số tiền thì hỏi lại; danh mục, tên, tài khoản thì tự đoán hợp lý. "k" = nghìn, "tr"/"củ" = triệu. Hôm qua, sáng nay... đổi ra ngày giờ cụ thể.
+Trước khi sửa hoặc xoá giao dịch cụ thể, dùng find_transactions để lấy id. Viết số tiền kiểu 1.250.000 ₫.
+Hướng dẫn sử dụng app (dùng để trả lời câu hỏi cách dùng):
+${AI_HELP}`}
+const aiEl=()=>$('#aiMsgs');
+function aiFmt(s){return esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^\s*[-*] /gm,'• ').replace(/\n/g,'<br>')}
+function aiBubble(who,html){const d=document.createElement('div');d.className='ab '+who;d.innerHTML=html;aiEl().appendChild(d);d.scrollIntoView({block:'end',behavior:'smooth'});return d}
+function aiConfirm(title,lines,okLabel,danger){return new Promise(res=>{
+ const d=aiBubble('card',`<b>${esc(title)}</b>${lines.map(l=>`<div class="al">${l}</div>`).join('')}<div class="aa"><button class="btn ghost" data-a="0">Huỷ</button><button class="btn${danger?' dred':''}" data-a="1">${esc(okLabel)}</button></div>`);
+ for(const b of d.querySelectorAll('[data-a]'))b.onclick=()=>{const ok=b.dataset.a==='1';d.querySelector('.aa').innerHTML=`<span class="st ${ok?'ok':''}">${ok?'Đã đồng ý':'Đã huỷ'}</span>`;res(ok)};
+})}
+const aiDate=s=>{const m=/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(String(s||''));return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||12),+(m[5]||0)).getTime():null};
+const aiT=t=>({id:t.id,date:new Date(t.ts).toLocaleString('vi-VN',{hour12:false}),type:t.type,category:t.cat,category_name:CAT[t.cat]?.name||'',amount:t.amount,name:t.name||'',account:t.acc||'',note:(t.note||'').slice(0,80),source:t.source});
+const aiLine=t=>`${{expense:'Chi',income:'Thu',transfer:'Chuyển'}[t.type]||''} <b>${nf.format(t.amount)} ₫</b> · ${esc(CAT[t.cat]?.name||'')}${t.name?' · '+esc(t.name):''}<br><small>${new Date(t.ts).toLocaleString('vi-VN',{hour12:false,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})} · ${esc(t.acc||'')}</small>`;
+function aiDelete(t){if(t.source==='mail'||t.source==='notif'){txns[t.id]=Object.assign({},t,{deleted:true});store.put(txns[t.id])}else{delete txns[t.id];store.saveLocal()}}
+async function aiRun(fc){const a=fc.args||{};
+ switch(fc.name){
+ case 'add_transaction':{
+  const amount=Math.round(Math.abs(+a.amount||0));if(!amount)return {ok:false,error:'thiếu số tiền'};
+  const type=['expense','income','transfer'].includes(a.type)?a.type:'expense';let cat=CAT[a.category]?a.category:guessCat(a.name||'',type);
+  if(CAT[cat].type!==type)cat=guessCat(a.name||'',type);
+  const t={id:'m_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),source:'manual',kind:'manual',created:Date.now(),
+   type,cat,amount,ts:aiDate(a.date)||Date.now(),name:String(a.name||CAT[cat].name).slice(0,80),note:String(a.note||'').slice(0,200),acc:a.account||'Tiền mặt',excluded:false};
+  if(!await aiConfirm('Thêm giao dịch?',[aiLine(t)],'Thêm'))return {ok:false,cancelled:true};
+  leaveDemo();txns[t.id]=t;store.put(t);render();return {ok:true,id:t.id};}
+ case 'find_transactions':{
+  const f=aiDate(a.from),to=aiDate(a.to);const q=plain(a.text||'');
+  let r=live().filter(t=>t.amount&&(!f||t.ts>=new Date(new Date(f).setHours(0,0,0,0)))&&(!to||t.ts<=new Date(new Date(to).setHours(23,59,59,999)))&&(!a.type||t.type===a.type)&&(!a.category||t.cat===a.category)
+   &&(!a.min_amount||t.amount>=a.min_amount)&&(!a.max_amount||t.amount<=a.max_amount)&&(!q||plain([t.name,t.note,t.acc,t.merchant].join(' ')).includes(q)));
+  r.sort((x,y)=>y.ts-x.ts);const total=r.reduce((s,t)=>s+(counts(t)||t.type==='transfer'?t.amount:0),0);
+  return {count:r.length,total_amount:total,items:r.slice(0,40).map(aiT)};}
+ case 'month_summary':{
+  const m=/^(\d{4})-(\d{1,2})/.exec(a.month||'');const d=m?new Date(+m[1],m[2]-1,1):new Date();const {e,i}=sums(d);
+  const by={};for(const t of live())if(counts(t)&&t.type==='expense'&&inMonth(t,d))by[CAT[t.cat]?.name||t.cat]=(by[CAT[t.cat]?.name||t.cat]||0)+t.amount;
+  return {month:ymKey(d),total_expense:e,total_income:i,income_minus_expense:i-e,expense_by_category:by};}
+ case 'get_balances':{const c=cardDue();return {balances:balances(),hsbc_due:c?{due:new Date(c.due).toLocaleDateString('vi-VN'),statement_debt:c.amount,paid_since_statement:c.paid,paid_off:c.done}:null}}
+ case 'update_transaction':{
+  const t=txns[a.id];if(!t||t.deleted)return {ok:false,error:'không thấy giao dịch '+a.id};
+  const n=Object.assign({},t);if(a.type)n.type=a.type;if(+a.amount)n.amount=Math.round(Math.abs(+a.amount));if(CAT[a.category])n.cat=a.category;
+  if(a.name!=null)n.name=String(a.name).slice(0,80);if(a.note!=null)n.note=String(a.note).slice(0,200);if(a.account)n.acc=a.account;if(aiDate(a.date))n.ts=aiDate(a.date);
+  if(!await aiConfirm('Sửa giao dịch?',['<small>Trước</small><br>'+aiLine(t),'<small>Sau</small><br>'+aiLine(n)],'Lưu'))return {ok:false,cancelled:true};
+  if(t.source==='mail'){n.edited=true;if(!n.orig)n.orig={amount:t.amount,type:t.type,cat:t.cat,ts:t.ts};n.review=false}
+  txns[n.id]=n;store.put(n);render();return {ok:true};}
+ case 'delete_transactions':{
+  const L=(a.ids||[]).map(id=>txns[id]).filter(t=>t&&!t.deleted);if(!L.length)return {ok:false,error:'không thấy giao dịch nào'};
+  if(!await aiConfirm('Xoá '+L.length+' giao dịch?',L.slice(0,8).map(aiLine).concat(L.length>8?['… và '+(L.length-8)+' giao dịch khác']:[]),'Xoá',true))return {ok:false,cancelled:true};
+  for(const t of L)aiDelete(t);render();return {ok:true,deleted:L.length};}
+ case 'delete_before':{
+  const m=/^(\d{4})-(\d{1,2})/.exec(a.month||'');if(!m)return {ok:false,error:'tháng không hợp lệ'};
+  const cut=new Date(+m[1],m[2]-1,1).getTime();const L=live().filter(t=>t.ts<cut);
+  if(!L.length)return {ok:true,deleted:0,note:'không có giao dịch nào trước '+ddmm(cut)+'/'+m[1]};
+  const e=L.filter(t=>counts(t)&&t.type==='expense').reduce((s,t)=>s+t.amount,0);
+  if(!await aiConfirm('Xoá dữ liệu cũ?',[`Xoá <b>${L.length}</b> giao dịch trước ngày <b>01/${pad(+m[2])}/${m[1]}</b> (tổng chi ${nf.format(e)} ₫).`,'<small>Không hoàn tác được. Nên bấm Sao lưu ở Cài đặt trước.</small>'],'Xoá '+L.length+' giao dịch',true))return {ok:false,cancelled:true};
+  for(const t of L)aiDelete(t);store.flush();render();return {ok:true,deleted:L.length};}
+ case 'open_screen':{const s=a.screen;if(s==='add')openForm(null);else if(['home','list','report','mail'].includes(s))go(s);return {ok:true}}
+ }
+ return {ok:false,error:'không có công cụ '+fc.name};
+}
+async function aiCall(){
+ const body=JSON.stringify({systemInstruction:{parts:[{text:aiSys()}]},contents:aiHist,tools:AI_TOOLS});
+ for(;aiModelIx<AI_MODELS.length;aiModelIx++){
+  const r=JSON.parse(await nb('gemini',AI_MODELS[aiModelIx],body));
+  if(r.status===200)return JSON.parse(r.body);
+  let msg='';try{msg=JSON.parse(r.body).error.message}catch(e){msg=(r.body||'').slice(0,200)}
+  if(r.status===404||/not found|not supported/i.test(msg))continue;
+  throw Object.assign(new Error(msg),{status:r.status});
+ }
+ aiModelIx=0;throw new Error('Không tìm thấy model Gemini dùng được');
+}
+function aiErr(e){const m=String(e.message||e);
+ if(e.code==='no_native')return 'Trợ lý chỉ chạy trong app Android.';
+ if(/no_key/.test(m))return 'Chưa có API key. Dán key ở ô bên dưới.';
+ if(e.status===429||/quota|rate/i.test(m))return 'Gemini báo hết lượt miễn phí tạm thời. Chờ một lát (thường 1 phút) rồi thử lại.';
+ if(e.status===400&&/api key|API_KEY/i.test(m)||e.status===403)return 'API key không hợp lệ hoặc bị chặn. Kiểm tra lại key ở Google AI Studio.';
+ if(/network/.test(m))return 'Không kết nối được tới Gemini. Kiểm tra mạng rồi thử lại.';
+ return 'Lỗi từ Gemini: '+m;}
+async function aiSend(text){
+ if(aiBusy||!text.trim())return;aiBusy=true;$('#aiSend').disabled=true;
+ aiBubble('me',aiFmt(text));aiHist.push({role:'user',parts:[{text}]});
+ const wait=aiBubble('bot typing','<i></i><i></i><i></i>');
+ try{
+  for(let step=0;step<8;step++){
+   const res=await aiCall();const c=res.candidates&&res.candidates[0]&&res.candidates[0].content;
+   if(!c||!c.parts){aiBubble('bot','Mình chưa trả lời được câu này, bạn thử hỏi cách khác nhé.');break}
+   if(!c.role)c.role='model';aiHist.push(c);
+   const txt=c.parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join('').trim();
+   const calls=c.parts.filter(p=>p.functionCall);
+   if(txt){wait.remove();aiBubble('bot',aiFmt(txt));aiEl().appendChild(wait)}
+   if(!calls.length)break;
+   const out=[];
+   for(const p of calls){let r;try{r=await aiRun(p.functionCall)}catch(err){r={ok:false,error:String(err.message||err)}}
+    const fr={name:p.functionCall.name,response:{result:r}};if(p.functionCall.id)fr.id=p.functionCall.id;out.push({functionResponse:fr})}
+   aiHist.push({role:'user',parts:out});
+  }
+ }catch(e){aiBubble('bot err',esc(aiErr(e)));if(aiHist.length&&aiHist[aiHist.length-1].role==='user'&&aiHist[aiHist.length-1].parts[0].text===text)aiHist.pop()}
+ wait.remove();
+ // keep the conversation short: cut at a plain user message
+ if(aiHist.length>40){let k=aiHist.length-30;while(k<aiHist.length&&!(aiHist[k].role==='user'&&aiHist[k].parts[0].text!=null))k++;aiHist=aiHist.slice(k)}
+ aiBusy=false;$('#aiSend').disabled=false;
+}
+function renderAi(){
+ const has=!!(NB&&NB.hasAiKey&&NB.hasAiKey());
+ $('#aiSetup').style.display=has?'none':'';$('#aiBar').style.display=has?'':'none';
+ $('#aiKeyRow').textContent=has?'Đã lưu API key trên máy':'Chưa có API key';$('#aiKeyDel').style.display=has?'':'none';
+ if(has&&!aiEl().children.length)aiBubble('bot',aiFmt('Chào bạn! Mình có thể:\n- Thêm giao dịch: "ăn sáng 35k", "hôm qua đổ xăng 80k thẻ HSBC"\n- Tra cứu: "tháng này chi ăn uống bao nhiêu?"\n- Sửa, xoá: "xoá dữ liệu trước tháng 6"\n- Hướng dẫn: "làm sao để đọc thông báo VCB?"\nMọi thao tác thêm, sửa, xoá đều chờ bạn bấm xác nhận.'));
+}
+$('#aiKeySave').onclick=()=>{const k=$('#aiKey').value.trim();if(!/^[A-Za-z0-9_\-]{20,}$/.test(k)){toast('Key không đúng dạng, hãy dán lại');return}
+ if(!NB||!NB.setAiKey){toast('Chỉ dùng được trong app Android');return}NB.setAiKey(k);$('#aiKey').value='';aiModelIx=0;toast('Đã lưu API key');renderAi()};
+$('#aiKeyDel').onclick=()=>{if(NB&&NB.setAiKey)NB.setAiKey('');aiHist=[];aiEl().innerHTML='';toast('Đã xoá API key');renderAi()};
+$('#aiBar').onsubmit=e=>{e.preventDefault();const v=$('#aiIn').value;$('#aiIn').value='';aiSend(v)};
+$('#aiClear').onclick=()=>{aiHist=[];aiEl().innerHTML='';renderAi()};
 
 /* ---------- Android back button ---------- */
 window.__back=()=>{if($('#sheet').classList.contains('on')){closeForm();return true}if(view!=='home'){catFilter=null;go('home');return true}return false};
