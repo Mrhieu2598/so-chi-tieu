@@ -45,6 +45,12 @@ object Widgets {
 
     private val kinds = listOf("main", "today", "cats", "card")
 
+    /** Microphone: opens the app straight into Google's speech dialog; the words go to the assistant. */
+    private fun mic(ctx: Context, rv: RemoteViews, tint: Int? = null) {
+        if (tint != null) rv.setInt(R.id.w_mic, "setColorFilter", tint)
+        rv.setOnClickPendingIntent(R.id.w_mic, open(ctx, "voice"))
+    }
+
     private fun eye(ctx: Context, rv: RemoteViews, kind: String, tint: Int? = null) {
         rv.setImageViewResource(R.id.w_eye, if (revealed(ctx, kind)) R.drawable.ic_eye_off else R.drawable.ic_eye)
         if (tint != null) rv.setInt(R.id.w_eye, "setColorFilter", tint)
@@ -151,6 +157,7 @@ object Widgets {
             }
         }
         eye(ctx, rv, "main")
+        mic(ctx, rv)
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
         val refresh = PendingIntent.getBroadcast(
             ctx, 1, Intent(ctx, SpendWidget::class.java).setAction(ACTION_REFRESH),
@@ -223,6 +230,7 @@ object Widgets {
         rv.setTextViewText(R.id.w_today, o?.optString("today")?.ifEmpty { null } ?: "—")
         rv.setTextViewText(R.id.w_month, if (o == null) "Mở app để đồng bộ" else o.optString("title") + ": " + (if (revealed(ctx, "today")) o.optString("monthShort") else MASK))
         eye(ctx, rv, "today")
+        mic(ctx, rv)
         rv.setTextViewText(R.id.w_avg, if (o == null) "" else "TB/ngày " + o.optString("avg"))
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, ""))
         rv.setOnClickPendingIntent(R.id.w_add, open(ctx, "add"))
@@ -263,6 +271,7 @@ object Widgets {
         }
         rv.setImageViewBitmap(R.id.w_donut, donut(ctx, parts, if (revealed(ctx, "cats")) o?.optString("monthShort") ?: "" else "•••"))
         eye(ctx, rv, "cats", ctx.getColor(R.color.wmute))
+        mic(ctx, rv, ctx.getColor(R.color.wtitle))
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "report"))
         return rv
     }
@@ -305,6 +314,7 @@ object Widgets {
         val c = o?.optJSONObject("card")
         val show = revealed(ctx, "card")
         eye(ctx, rv, "card", ctx.getColor(R.color.wmute))
+        mic(ctx, rv, ctx.getColor(R.color.wtitle))
         if (c == null) {
             rv.setTextViewText(R.id.w_due, "—")
             rv.setTextViewText(R.id.w_status, "Chưa có sao kê")
@@ -358,6 +368,7 @@ object Widgets {
         }
         rv.setOnClickPendingIntent(R.id.w_root, open(ctx, "list"))
         rv.setOnClickPendingIntent(R.id.w_add, open(ctx, "add"))
+        mic(ctx, rv, ctx.getColor(R.color.wtitle))
         return rv
     }
 }

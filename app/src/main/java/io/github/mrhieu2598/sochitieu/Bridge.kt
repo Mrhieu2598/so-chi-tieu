@@ -39,6 +39,8 @@ class Bridge(
         fun setLock(id: String, on: Boolean)
         fun requestNotifications(id: String)
         fun consumeStartView(): String
+        fun askVoice()
+        fun takeVoice(): String
     }
 
     companion object {
@@ -357,6 +359,14 @@ class Bridge(
     /** A screen the app was opened for (for example "report" from a notification). */
     @JavascriptInterface
     fun startView(): String = host?.consumeStartView() ?: ""
+
+    /** Opens the speech dialog; the words come back through window.__voiceCmd. */
+    @JavascriptInterface
+    fun voiceAsk() { val h = host ?: return; main.post { h.askVoice() } }
+
+    /** Words heard before the page was ready. */
+    @JavascriptInterface
+    fun takeVoice(): String = host?.takeVoice() ?: ""
 
     /** Turns the hourly background Gmail sync on or off. */
     @JavascriptInterface

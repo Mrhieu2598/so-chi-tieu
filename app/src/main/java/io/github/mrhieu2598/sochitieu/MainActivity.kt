@@ -67,6 +67,41 @@ class MainActivity : FragmentActivity() {
     private var stoppedAt = 0L
     private var prompting = false
     private var startView = ""
+    private var pageReady = false
+    private var voicePending = false
+    private var pendingVoiceText: String? = null
+
+    /** Google's own speech dialog: no microphone permission needed by this app. */
+    private val voiceLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val text = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (res.resultCode != RESULT_OK || text.isNullOrEmpty()) return@registerForActivityResult
+            if (pageReady) web.evaluateJavascript("window.__voiceCmd&&window.__voiceCmd(${org.json.JSONObject.quote(text)})", null)
+            else pendingVoiceText = text
+        }
+
+    private fun askVoice() {
+        if (lockView.visibility == View.VISIBLE) { voicePending = true; return }
+        val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Nói lệnh, ví dụ: ăn sáng 35 nghìn")
+        }
+        try {
+            voiceLauncher.launch(i)
+        } catch (e: android.content.ActivityNotFoundException) {
+            web.evaluateJavascript("window.toast&&toast('Máy chưa có nhận dạng giọng nói của Google')", null)
+        }
+    }
+
+    private fun handleVoiceIntent(intent: Intent?): Boolean {
+        if (intent?.getStringExtra("view") != "voice") return false
+        intent.removeExtra("view")
+        if (pageReady) web.evaluateJavascript("window.__go&&window.__go('ai')", null) else startView = "ai"
+        lockView.post { askVoice() }
+        return true
+    }
     private var pendingNotifId: String? = null
 
     private val notifLauncher =
@@ -180,7 +215,14 @@ class MainActivity : FragmentActivity() {
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        override fun consumeStartView(): String = startView.also { startView = "" }
+        override fun consumeStartView(): String {
+            pageReady = true
+            return startView.also { startView = "" }
+        }
+
+        override fun askVoice() = this@MainActivity.askVoice()
+
+        override fun takeVoice(): String = (pendingVoiceText ?: "").also { pendingVoiceText = null }
 
         override fun keepAwake(on: Boolean) {
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -202,6 +244,7 @@ class MainActivity : FragmentActivity() {
         lockView.visibility = if (AppLock.enabled(this)) View.VISIBLE else View.GONE
         applySecureFlag()
         startView = intent?.getStringExtra("view") ?: ""
+        if (startView == "voice") { startView = "ai"; lockView.post { askVoice() } }
         Reminders.schedule(applicationContext)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -218,6 +261,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (handleVoiceIntent(intent)) return
         val v = intent.getStringExtra("view") ?: return
         web.evaluateJavascript("window.__go&&window.__go(${org.json.JSONObject.quote(v)})", null)
     }
@@ -258,6 +302,7 @@ class MainActivity : FragmentActivity() {
                 lastTouch = SystemClock.elapsedRealtime()
                 lockView.visibility = View.GONE
                 lockText?.text = "Sổ chi tiêu đang khoá"
+                if (voicePending) { voicePending = false; askVoice() }
             }
         }
     }

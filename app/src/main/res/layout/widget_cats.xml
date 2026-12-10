@@ -10,7 +10,9 @@
         android:gravity="center_vertical" android:orientation="horizontal">
         <TextView android:id="@+id/w_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
             android:text="Chi theo danh mục" android:textColor="@color/wtitle" android:textSize="14sp" android:fontFamily="sans-serif-medium" />
-        <ImageView android:id="@+id/w_eye" android:layout_width="28dp" android:layout_height="28dp"
+        <ImageView android:id="@+id/w_mic" android:layout_width="28dp" android:layout_height="28dp"
+            android:contentDescription="Nói lệnh" android:padding="6dp" android:src="@drawable/ic_mic" android:layout_marginTop="-6dp" />
+            <ImageView android:id="@+id/w_eye" android:layout_width="28dp" android:layout_height="28dp"
             android:layout_marginTop="-6dp" android:layout_marginEnd="-6dp" android:layout_marginStart="2dp"
             android:contentDescription="Hiện/ẩn số tiền" android:padding="6dp" android:src="@drawable/ic_eye" />
     </LinearLayout>

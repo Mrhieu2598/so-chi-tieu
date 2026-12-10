@@ -148,6 +148,7 @@ body[data-v=mail] .fabx,body[data-v=report] .fabx,body[data-v=ai] .fabx{opacity:
 .aibar .in{border:0;background:var(--soft);min-height:44px;border-radius:16px}
 .aibar .btn{min-height:44px;width:48px;padding:0;display:grid;place-items:center;border-radius:16px;flex:none}
 .aibar .ib{flex:none;width:40px;height:40px;color:var(--mute)}
+#aiMic{color:var(--pri)}
 body:not([data-v=ai]) .aibar{display:none!important}
 .gh{font:600 12px Inter,sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;margin:22px 30px 8px}
 .card.sync .sh{display:flex;gap:12px;align-items:center}
@@ -338,7 +339,7 @@ details[open] .sumrow::after{transform:rotate(90deg)}
       <p class="hint">Key chỉ lưu trong app trên máy này, không nằm trong file sao lưu. Khi hỏi, app gửi câu hỏi và các giao dịch liên quan tới Google Gemini để xử lý; với gói miễn phí Google có thể dùng nội dung này để cải thiện dịch vụ.</p>
     </div>
     <div id="aiMsgs" class="aimsgs"></div>
-    <form id="aiBar" class="aibar" style="display:none"><button type="button" class="ib" id="aiClear" aria-label="Cuộc trò chuyện mới"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input class="in" id="aiIn" placeholder="Nhập lệnh, ví dụ: ăn trưa 45k" autocomplete="off"><button class="btn" id="aiSend" aria-label="Gửi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
+    <form id="aiBar" class="aibar" style="display:none"><button type="button" class="ib" id="aiClear" aria-label="Cuộc trò chuyện mới"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input class="in" id="aiIn" placeholder="Nhập hoặc nói lệnh…" autocomplete="off"><button type="button" class="ib" id="aiMic" aria-label="Nói lệnh"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7h-1.7z"/></svg></button><button class="btn" id="aiSend" aria-label="Gửi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
   </section>
   <section class="view" id="v-report"><div id="repBody"></div>
     <div class="acts" style="margin:16px"><button class="btn ghost" id="repBack">Về tổng quan</button></div></section>
@@ -1496,6 +1497,16 @@ $('#aiKeySave').onclick=async()=>{const k=$('#aiKey').value.replace(/\s+/g,'');i
  btn.disabled=false;btn.textContent='Lưu'};
 $('#aiKeyDel').onclick=()=>{if(NB&&NB.setAiKey)NB.setAiKey('');aiHist=[];aiEl().innerHTML='';toast('Đã xoá API key');renderAi()};
 $('#aiBar').onsubmit=e=>{e.preventDefault();const v=$('#aiIn').value;$('#aiIn').value='';aiSend(v)};
+$('#aiMic').onclick=()=>{if(NB&&NB.voiceAsk)NB.voiceAsk();else toast('Chỉ dùng được trong app Android')};
+/* words from the speech dialog (mic in the chat bar or on a home-screen widget) */
+window.__voiceCmd=t=>{t=String(t||'').trim();if(!t)return;if(view!=='ai')go('ai');
+ if(!(NB&&NB.hasAiKey&&NB.hasAiKey())){$('#aiIn').value=t;toast('Cần dán API key Gemini trước');return}
+ // a confirmation card is waiting: "đồng ý" / "huỷ" answer it
+ const card=[...document.querySelectorAll('.ab.card .aa')].pop();const pt=plain(t);
+ if(card&&card.querySelector('[data-a]')){if(/^(dong y|ok|oke|co|xac nhan|luu|them|xoa|dung roi|duoc)\b/.test(pt)){card.querySelector('[data-a="1"]').click();return}
+  if(/^(huy|khong|thoi|bo qua)\b/.test(pt)){card.querySelector('[data-a="0"]').click();return}}
+ if(aiBusy){$('#aiIn').value=t;return}
+ aiSend(t)};
 $('#aiClear').onclick=()=>{aiHist=[];aiEl().innerHTML='';renderAi()};
 
 /* ---------- Android back button ---------- */
@@ -1517,6 +1528,7 @@ store.init().then(()=>{
  if(NB&&NB.setAutoSync)NB.setAutoSync(meta.auto!==false);
  ingestNotifs();setInterval(()=>{if(!document.hidden&&!syncing)ingestNotifs()},15000);
  if(NB&&NB.startView){const sv=NB.startView();if(sv)window.__go(sv)}
+ if(NB&&NB.takeVoice){const vt=NB.takeVoice();if(vt)setTimeout(()=>window.__voiceCmd(vt),300)}
  pushWidget();
  if(!demo&&meta.auto!==false&&meta.lastSync&&Date.now()-meta.lastSync>36e5)sync(false,false);
 });
