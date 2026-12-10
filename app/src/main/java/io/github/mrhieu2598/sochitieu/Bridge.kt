@@ -364,6 +364,10 @@ class Bridge(
     @JavascriptInterface
     fun voiceAsk() { val h = host ?: return; main.post { h.askVoice() } }
 
+    /** Entries added by voice from the widget while the page was closed (JSON array); emptied. */
+    @JavascriptInterface
+    fun takeQuick(): String = QuickStore.take(ctx.applicationContext)
+
     /** Words heard before the page was ready. */
     @JavascriptInterface
     fun takeVoice(): String = host?.takeVoice() ?: ""

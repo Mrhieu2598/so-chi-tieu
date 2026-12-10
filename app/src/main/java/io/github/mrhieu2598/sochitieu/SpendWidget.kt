@@ -48,7 +48,11 @@ object Widgets {
     /** Microphone: opens the app straight into Google's speech dialog; the words go to the assistant. */
     private fun mic(ctx: Context, rv: RemoteViews, tint: Int? = null) {
         if (tint != null) rv.setInt(R.id.w_mic, "setColorFilter", tint)
-        rv.setOnClickPendingIntent(R.id.w_mic, open(ctx, "voice"))
+        val i = Intent(ctx, QuickVoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        rv.setOnClickPendingIntent(
+            R.id.w_mic,
+            PendingIntent.getActivity(ctx, 77, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        )
     }
 
     private fun eye(ctx: Context, rv: RemoteViews, kind: String, tint: Int? = null) {

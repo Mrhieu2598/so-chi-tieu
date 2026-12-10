@@ -76,9 +76,18 @@ class MainActivity : FragmentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val text = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
             if (res.resultCode != RESULT_OK || text.isNullOrEmpty()) return@registerForActivityResult
-            if (pageReady) web.evaluateJavascript("window.__voiceCmd&&window.__voiceCmd(${org.json.JSONObject.quote(text)})", null)
-            else pendingVoiceText = text
+            deliverVoice(text)
         }
+
+    private var lockedVoiceText: String? = null
+
+    private fun deliverVoice(text: String) {
+        when {
+            lockView.visibility == View.VISIBLE -> lockedVoiceText = text
+            pageReady -> web.evaluateJavascript("window.__voiceCmd&&window.__voiceCmd(${org.json.JSONObject.quote(text)})", null)
+            else -> pendingVoiceText = text
+        }
+    }
 
     private fun askVoice() {
         if (lockView.visibility == View.VISIBLE) { voicePending = true; return }
@@ -96,7 +105,14 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleVoiceIntent(intent: Intent?): Boolean {
-        if (intent?.getStringExtra("view") != "voice") return false
+        val v = intent?.getStringExtra("view")
+        if (v == "voice-text") { // sent on from the widget's quick sheet
+            intent.removeExtra("view")
+            if (pageReady) web.evaluateJavascript("window.__go&&window.__go('ai')", null) else startView = "ai"
+            intent.getStringExtra("text")?.let { deliverVoice(it) }
+            return true
+        }
+        if (v != "voice") return false
         intent.removeExtra("view")
         if (pageReady) web.evaluateJavascript("window.__go&&window.__go('ai')", null) else startView = "ai"
         lockView.post { askVoice() }
@@ -245,6 +261,7 @@ class MainActivity : FragmentActivity() {
         applySecureFlag()
         startView = intent?.getStringExtra("view") ?: ""
         if (startView == "voice") { startView = "ai"; lockView.post { askVoice() } }
+        if (startView == "voice-text") { startView = "ai"; intent?.getStringExtra("text")?.let { t -> lockView.post { deliverVoice(t) } } }
         Reminders.schedule(applicationContext)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -303,6 +320,7 @@ class MainActivity : FragmentActivity() {
                 lockView.visibility = View.GONE
                 lockText?.text = "Sổ chi tiêu đang khoá"
                 if (voicePending) { voicePending = false; askVoice() }
+                lockedVoiceText?.let { lockedVoiceText = null; deliverVoice(it) }
             }
         }
     }

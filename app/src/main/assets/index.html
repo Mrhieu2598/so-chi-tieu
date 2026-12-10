@@ -656,7 +656,18 @@ function applyNotif(p){
  if(applyRule(t))t.ruled=true;
  txns[id]=t;store.put(t);return (p.sign==='+'?'+':'−')+nf.format(p.amount)+' ₫';
 }
+/* entries spoken into the widget's quick sheet */
+function ingestQuick(){
+ if(!NB||!NB.takeQuick)return 0;let arr=[];try{arr=JSON.parse(NB.takeQuick()||'[]')}catch(e){return 0}
+ if(!arr.length)return 0;leaveDemo();
+ for(const x of arr){const amount=Math.round(Math.abs(+x.amount||0));if(!amount)continue;
+  const cat=CAT[x.cat]?x.cat:'kh';const t={id:'q_'+(+x.ts||Date.now()).toString(36)+Math.random().toString(36).slice(2,6),source:'manual',kind:'manual',created:Date.now(),
+   type:['expense','income','transfer'].includes(x.type)?x.type:CAT[cat].type,cat,amount,ts:+x.ts||Date.now(),name:String(x.name||'').slice(0,80),note:String(x.note||'').slice(0,200),acc:x.acc||'Tiền mặt',excluded:false};
+  txns[t.id]=t;store.put(t)}
+ store.flush();if(!BG)render();return arr.length;
+}
 function ingestNotifs(){
+ ingestQuick();
  if(!NB||!NB.takeNotifs)return 0;let arr=[];try{arr=JSON.parse(NB.takeNotifs()||'[]')}catch(e){return 0}
  if(!arr.length)return 0;if(demo){demo=false;txns={}}
  let n=0;meta.nlog=meta.nlog||[];

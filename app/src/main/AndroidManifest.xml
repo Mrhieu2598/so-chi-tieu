@@ -40,6 +40,12 @@
             </intent-filter>
         </service>
 
+        <activity
+            android:name=".QuickVoiceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="io.github.mrhieu2598.sochitieu.quick"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver
             android:name=".SpendWidget"
             android:exported="false"
