@@ -37,6 +37,15 @@ object QuickStore {
         arr.put(t)
         p.edit().putString("q", arr.toString()).apply()
     }
+    /** Undo: drop an entry the page has not picked up yet. */
+    fun remove(ctx: Context, qid: String): Boolean {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = try { JSONArray(p.getString("q", "[]")) } catch (_: Exception) { return false }
+        val out = JSONArray(); var hit = false
+        for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); if (o.optString("qid") == qid) hit = true else out.put(o) }
+        p.edit().putString("q", out.toString()).apply()
+        return hit
+    }
     fun take(ctx: Context): String {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val s = p.getString("q", "[]") ?: "[]"
@@ -131,16 +140,20 @@ class QuickVoiceActivity : ComponentActivity() {
     }
 
     private fun understand(t: String) {
+        val quick = local(t)
+        // clear amount and a known category: no need to ask Gemini
+        if (quick.optString("action") == "add" && quick.optString("category") != "kh") { present(quick); return }
         show("“$t”\n\nĐang hiểu…", emptyList())
         io.execute {
-            val r = (try { gemini(t) } catch (_: Exception) { null }) ?: local(t)
+            val r = (try { gemini(t) } catch (_: Exception) { null })?.takeIf { it.optString("action").isNotEmpty() } ?: quick
             main.post { if (!isFinishing) present(r) }
         }
     }
 
     private fun present(r: JSONObject) {
         if (r.optString("action") != "add" || r.optDouble("amount", 0.0) <= 0) {
-            show("“$heard”\n\nLệnh này cần mở app (tra cứu, sửa hoặc xoá).", listOf(
+            show("“$heard”\n\nKhông thấy số tiền. Nếu là câu hỏi, sửa hoặc xoá thì cần mở app.", listOf(
+                "Nói lại" to { listen() },
                 "Đóng" to { finish() },
                 "Mở app" to {
                     startActivity(Intent(this, MainActivity::class.java).putExtra("view", "voice-text").putExtra("text", heard)
@@ -160,17 +173,22 @@ class QuickVoiceActivity : ComponentActivity() {
         val money = NumberFormat.getInstance(Locale("vi", "VN")).format(amount) + " ₫"
         val kind = mapOf("expense" to "Chi", "income" to "Thu", "transfer" to "Chuyển")[type]
         val whenTxt = java.text.SimpleDateFormat("HH:mm dd/MM", Locale("vi", "VN")).format(java.util.Date(ts))
+        val qid = System.currentTimeMillis().toString(36)
+        QuickStore.add(applicationContext, JSONObject().put("qid", qid).put("type", type).put("cat", cat).put("amount", amount)
+            .put("name", name).put("acc", acc).put("ts", ts).put("note", "Nói: $heard"))
+        SyncWorker.ingestSoon(applicationContext)
+        val close = Runnable { if (!isFinishing) finish() }
+        title.text = "✓ Đã thêm"
         show("$kind $money\n${CATS[cat]} · $name\n$acc · $whenTxt", listOf(
-            "Nói lại" to { listen() },
-            "Huỷ" to { finish() },
-            "Thêm" to {
-                QuickStore.add(applicationContext, JSONObject().put("type", type).put("cat", cat).put("amount", amount)
-                    .put("name", name).put("acc", acc).put("ts", ts).put("note", "Nói: $heard"))
-                SyncWorker.ingestSoon(applicationContext)
-                android.widget.Toast.makeText(this, "Đã thêm $money", android.widget.Toast.LENGTH_SHORT).show()
-                finish()
+            "Hoàn tác" to {
+                main.removeCallbacks(close)
+                QuickStore.remove(applicationContext, qid)
+                title.text = "Đã hoàn tác"
+                show("Không thêm khoản này.", listOf("Nói lại" to { title.text = "Sổ chi tiêu · nói để thêm"; listen() }, "Đóng" to { finish() }))
             },
+            "Xong" to { finish() },
         ))
+        main.postDelayed(close, 4000)
     }
 
     private fun parseDate(s: String?): Long? {
@@ -194,10 +212,13 @@ class QuickVoiceActivity : ComponentActivity() {
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
             .toString()
-        for (model in listOf("gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-flash")) {
+        val deadline = System.currentTimeMillis() + 7000
+        for (model in listOf("gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-lite-latest")) {
+            val left = (deadline - System.currentTimeMillis()).toInt()
+            if (left < 1500) return null
             val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection
             try {
-                conn.requestMethod = "POST"; conn.doOutput = true; conn.connectTimeout = 15000; conn.readTimeout = 40000
+                conn.requestMethod = "POST"; conn.doOutput = true; conn.connectTimeout = minOf(3000, left); conn.readTimeout = left
                 conn.setRequestProperty("x-goog-api-key", key)
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
