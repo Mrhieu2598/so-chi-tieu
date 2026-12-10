@@ -334,6 +334,7 @@ details[open] .sumrow::after{transform:rotate(90deg)}
         <li>Dán vào ô dưới đây và bấm Lưu.</li>
       </ol>
       <div class="two-col" style="grid-template-columns:1fr auto"><input class="in" id="aiKey" type="password" placeholder="Dán API key (AIza…)" autocomplete="off" spellcheck="false"><button class="btn" id="aiKeySave">Lưu</button></div>
+      <p id="aiKeyMsg" class="ab err" style="display:none;max-width:none;margin-top:10px;padding:8px 12px"></p>
       <p class="hint">Key chỉ lưu trong app trên máy này, không nằm trong file sao lưu. Khi hỏi, app gửi câu hỏi và các giao dịch liên quan tới Google Gemini để xử lý; với gói miễn phí Google có thể dùng nội dung này để cải thiện dịch vụ.</p>
     </div>
     <div id="aiMsgs" class="aimsgs"></div>
@@ -1484,8 +1485,15 @@ function renderAi(){
  $('#aiKeyRow').textContent=has?'Đã lưu API key trên máy':'Chưa có API key';$('#aiKeyDel').style.display=has?'':'none';
  if(has&&!aiEl().children.length)aiBubble('bot',aiFmt('Chào bạn! Mình có thể:\n- Thêm giao dịch: "ăn sáng 35k", "hôm qua đổ xăng 80k thẻ HSBC"\n- Tra cứu: "tháng này chi ăn uống bao nhiêu?"\n- Sửa, xoá: "xoá dữ liệu trước tháng 6"\n- Hướng dẫn: "làm sao để đọc thông báo VCB?"\nMọi thao tác thêm, sửa, xoá đều chờ bạn bấm xác nhận.'));
 }
-$('#aiKeySave').onclick=()=>{const k=$('#aiKey').value.trim();if(!/^[A-Za-z0-9_\-]{20,}$/.test(k)){toast('Key không đúng dạng, hãy dán lại');return}
- if(!NB||!NB.setAiKey){toast('Chỉ dùng được trong app Android');return}NB.setAiKey(k);$('#aiKey').value='';aiModelIx=0;toast('Đã lưu API key');renderAi()};
+$('#aiKeySave').onclick=async()=>{const k=$('#aiKey').value.replace(/\s+/g,'');if(k.length<10){toast('Hãy dán API key vào ô trước');return}
+ if(!NB||!NB.setAiKey){toast('Chỉ dùng được trong app Android');return}
+ const btn=$('#aiKeySave');btn.disabled=true;$('#aiKeyMsg').style.display='none';btn.textContent='Đang thử…';NB.setAiKey(k);aiModelIx=0;
+ // check the key with one tiny request so a wrong key is reported right away
+ try{const sv=aiHist;aiHist=[{role:'user',parts:[{text:'Trả lời đúng một chữ: OK'}]}];try{await aiCall()}finally{aiHist=sv}
+  $('#aiKey').value='';toast('Key dùng được, đã lưu');renderAi()}
+ catch(e){if(e.status===429||/quota|rate/i.test(String(e.message))){$('#aiKey').value='';toast('Đã lưu key. Gemini đang báo hết lượt, thử lại sau ít phút');renderAi()}
+  else{NB.setAiKey('');const m=$('#aiKeyMsg');m.textContent=aiErr(e);m.style.display=''}}
+ btn.disabled=false;btn.textContent='Lưu'};
 $('#aiKeyDel').onclick=()=>{if(NB&&NB.setAiKey)NB.setAiKey('');aiHist=[];aiEl().innerHTML='';toast('Đã xoá API key');renderAi()};
 $('#aiBar').onsubmit=e=>{e.preventDefault();const v=$('#aiIn').value;$('#aiIn').value='';aiSend(v)};
 $('#aiClear').onclick=()=>{aiHist=[];aiEl().innerHTML='';renderAi()};
