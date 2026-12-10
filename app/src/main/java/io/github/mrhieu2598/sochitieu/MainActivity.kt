@@ -40,6 +40,7 @@ class MainActivity : FragmentActivity() {
     private var unlocked = false
     private var lastTouch = SystemClock.elapsedRealtime()
     private var lockText: TextView? = null
+    private var lockSub: TextView? = null
     private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -61,8 +62,9 @@ class MainActivity : FragmentActivity() {
         web.evaluateJavascript("window.__sessionEnd&&window.__sessionEnd()", null)
         if (!AppLock.available(this)) return
         unlocked = false
-        lockText?.text = "Hết phiên làm việc\nChạm Mở khoá để tiếp tục"
-        lockView.visibility = View.VISIBLE
+        lockText?.text = "Hết phiên làm việc"
+        lockSub?.text = "Không có thao tác trong 1 phút. Xác nhận lại để tiếp tục."
+        showLock(true)
     }
     private var stoppedAt = 0L
     private var prompting = false
@@ -257,7 +259,7 @@ class MainActivity : FragmentActivity() {
             addView(web, FrameLayout.LayoutParams(-1, -1))
             addView(lockView, FrameLayout.LayoutParams(-1, -1))
         })
-        lockView.visibility = if (AppLock.enabled(this)) View.VISIBLE else View.GONE
+        showLock(AppLock.enabled(this))
         applySecureFlag()
         startView = intent?.getStringExtra("view") ?: ""
         if (startView == "voice") { startView = "ai"; lockView.post { askVoice() } }
@@ -294,7 +296,7 @@ class MainActivity : FragmentActivity() {
         // ask again after the app was in the background for more than 30 seconds
         if (AppLock.enabled(this) && (!unlocked || SystemClock.elapsedRealtime() - stoppedAt > 30_000)) {
             unlocked = false
-            lockView.visibility = View.VISIBLE
+            showLock(true)
             lockView.post { askUnlock() }
         }
     }
@@ -308,7 +310,7 @@ class MainActivity : FragmentActivity() {
         if (prompting) return
         if (!AppLock.available(this)) { // lock set but screen lock removed: do not lock the person out
             unlocked = true
-            lockView.visibility = View.GONE
+            showLock(false)
             return
         }
         prompting = true
@@ -317,8 +319,9 @@ class MainActivity : FragmentActivity() {
             if (ok) {
                 unlocked = true
                 lastTouch = SystemClock.elapsedRealtime()
-                lockView.visibility = View.GONE
+                showLock(false)
                 lockText?.text = "Sổ chi tiêu đang khoá"
+                lockSub?.text = "Dùng vân tay, khuôn mặt hoặc mã khoá màn hình để mở."
                 if (voicePending) { voicePending = false; askVoice() }
                 lockedVoiceText?.let { lockedVoiceText = null; deliverVoice(it) }
             }
@@ -330,25 +333,66 @@ class MainActivity : FragmentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    /** Lock on top of the app: the app stays visible behind, blurred too strongly to read (Android 12+). */
+    private fun showLock(on: Boolean) {
+        lockView.visibility = if (on) View.VISIBLE else View.GONE
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            web.setRenderEffect(
+                if (on) android.graphics.RenderEffect.createBlurEffect(60f, 60f, android.graphics.Shader.TileMode.CLAMP) else null
+            )
+        }
+    }
+
     private fun buildLockView(): View {
         val bg = ContextCompat.getColor(this, R.color.bg)
         val dark = (Color.red(bg) + Color.green(bg) + Color.blue(bg)) < 384
-        return LinearLayout(this).apply {
+        val d = resources.displayMetrics.density
+        val blur = android.os.Build.VERSION.SDK_INT >= 31
+        val ink = if (dark) Color.parseColor("#F1F5F9") else Color.parseColor("#0F172A")
+        val mute = if (dark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(bg)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding((24 * d).toInt(), (28 * d).toInt(), (24 * d).toInt(), (22 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (dark) Color.parseColor("#F2111827") else Color.parseColor("#F7FFFFFF")); cornerRadius = 28 * d
+            }
+            elevation = 18 * d
             isClickable = true
-            addView(TextView(context).apply {
-                lockText = this
-                text = "Sổ chi tiêu đang khoá"
-                textSize = 20f
-                setTextColor(if (dark) Color.WHITE else Color.BLACK)
-                gravity = Gravity.CENTER
-            })
-            addView(Button(context).apply {
-                text = "Mở khoá"
-                setOnClickListener { askUnlock() }
-            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 32 })
+        }
+        val icon = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_lock)
+            val p = (16 * d).toInt(); setPadding(p, p, p, p)
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#10B981"), Color.parseColor("#0EA5E9")),
+            ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+        }
+        card.addView(icon, LinearLayout.LayoutParams((64 * d).toInt(), (64 * d).toInt()))
+        card.addView(TextView(this).apply {
+            lockText = this
+            text = "Sổ chi tiêu đang khoá"; textSize = 20f; setTextColor(ink); gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (16 * d).toInt() })
+        card.addView(TextView(this).apply {
+            lockSub = this
+            text = "Dùng vân tay, khuôn mặt hoặc mã khoá màn hình để mở."; textSize = 14f; setTextColor(mute); gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (6 * d).toInt() })
+        card.addView(TextView(this).apply {
+            text = "Mở khoá"; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#10B981"), Color.parseColor("#0EA5E9")),
+            ).apply { cornerRadius = 16 * d }
+            isClickable = true
+            setOnClickListener { askUnlock() }
+        }, LinearLayout.LayoutParams(-1, (52 * d).toInt()).apply { topMargin = (22 * d).toInt() })
+        return FrameLayout(this).apply {
+            // with blur the app shows through a light scrim; without it (older Android) the scrim is solid
+            setBackgroundColor(if (blur) (if (dark) Color.parseColor("#99000000") else Color.parseColor("#66F8FAFC")) else bg)
+            isClickable = true
+            addView(card, FrameLayout.LayoutParams((320 * d).toInt(), -2, Gravity.CENTER))
         }
     }
 

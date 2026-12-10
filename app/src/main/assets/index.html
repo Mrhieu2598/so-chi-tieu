@@ -710,7 +710,7 @@ function pushWidget(){pushReminders();
   const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]);
   const c=cardDue();
   const rec=live().filter(t=>t.amount&&!t.cancelled).sort((a,b)=>b.ts-a.ts).slice(0,4).map(t=>{const d=new Date(t.ts);return {n:t.name||CAT[t.cat]?.name||'',a:(t.type==='income'?'+':t.type==='transfer'?'':'−')+nf.format(t.amount),s:(CAT[t.cat]?.name||'')+' · '+ddmm(t.ts)+' '+pad(d.getHours())+':'+pad(d.getMinutes()),inc:t.type==='income'}});
-  NB.widgetUpdate(JSON.stringify({title:'Tháng '+(now.getMonth()+1),spend:vnd(e),sub:'Hôm nay '+short(td)+' · Thu '+short(i),days,labels,
+  NB.widgetUpdate(JSON.stringify({title:'Tháng '+(now.getMonth()+1),spend:vnd(e),sub:'Hôm nay '+short(td)+' · Thu '+short(i),days,labels,daysShort:days.map(v=>v>0?short(v):''),
    synced:meta.lastSync?pad(new Date(meta.lastSync).getHours())+':'+pad(new Date(meta.lastSync).getMinutes()):'',
    today:vnd(td),todayShort:short(td),monthShort:short(e),inc:short(i),avg:short(e/Math.max(d0,1)),
    cmp:cp==null?'':(cp>0?'▲ ':'▼ ')+Math.abs(cp)+'% so với cùng kỳ',cmpUp:cp!=null&&cp>0,

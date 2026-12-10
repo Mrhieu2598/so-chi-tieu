@@ -156,7 +156,10 @@ object Widgets {
             if (d != null && d.length() > 0) {
                 val days = DoubleArray(d.length()) { d.optDouble(it, 0.0) }
                 val labels = Array(d.length()) { l?.optString(it) ?: "" }
-                rv.setImageViewBitmap(R.id.w_chart, bars(ctx, days, labels, o.optString("todayShort")))
+                val ds = o.optJSONArray("daysShort")
+                val vals = Array(d.length()) { ds?.optString(it) ?: "" }
+                if (vals.last().isEmpty() && days.last() > 0) vals[vals.size - 1] = o.optString("todayShort")
+                rv.setImageViewBitmap(R.id.w_chart, bars(ctx, days, labels, vals))
                 rv.setViewVisibility(R.id.w_chart, View.VISIBLE)
             }
         }
@@ -171,8 +174,8 @@ object Widgets {
         return rv
     }
 
-    /** Rounded white bars on the gradient with a soft track; today solid with its amount on top. */
-    private fun bars(ctx: Context, v: DoubleArray, labels: Array<String>, todayLabel: String): Bitmap {
+    /** Rounded bars with a soft track; each day's compact amount sits just above its bar (today amber, bold). */
+    private fun bars(ctx: Context, v: DoubleArray, labels: Array<String>, vals: Array<String>): Bitmap {
         val dp = dp(ctx)
         val w = (300 * dp).toInt()
         val h = (84 * dp).toInt()
@@ -185,7 +188,7 @@ object Widgets {
         val avg = v.average()
         val max = maxOf(minOf(sorted.last(), maxOf(p80 * 1.6, avg * 1.5)), 1.0)
         val labelH = 14 * dp
-        val topH = 14 * dp
+        val topH = 15 * dp
         val area = h - labelH - topH - 2 * dp
         val gap = w / n.toFloat()
         val bw = minOf(gap * 0.56f, 22 * dp)
@@ -202,6 +205,12 @@ object Widgets {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setShadowLayer(3 * dp, 0f, dp, shadow)
         }
+        val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; alpha = 225; textSize = 9 * dp; textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            letterSpacing = -0.02f
+            setShadowLayer(2.5f * dp, 0f, 0.8f * dp, shadow)
+        }
         val bottom = h - labelH
         for (i in 0 until n) {
             val cx = gap * i + gap / 2
@@ -215,13 +224,19 @@ object Widgets {
                     android.graphics.LinearGradient(0f, top, 0f, bottom, 0xFF5EEAD4.toInt(), 0xFF38BDF8.toInt(), android.graphics.Shader.TileMode.CLAMP)
                 c.drawRoundRect(RectF(cx - bw / 2, bottom - bh, cx + bw / 2, bottom), r, r, bar)
             }
-            if (i == n - 1) {
-                txt.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); txt.color = 0xFFFDE68A.toInt()
-                if (v[i] > 0 && todayLabel.isNotEmpty()) {
-                    val ty = (bottom - bh - 4 * dp).coerceAtLeast(val_.textSize)
-                    val tx = cx.coerceAtMost(w - val_.measureText(todayLabel) / 2 - 1 * dp)
-                    c.drawText(todayLabel, tx, ty, val_)
-                }
+            val label = vals.getOrElse(i) { "" }
+            val p = if (i == n - 1) val_ else small
+            if (i == n - 1) { txt.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); txt.color = 0xFFFDE68A.toInt() }
+            if (v[i] > 0 && label.isNotEmpty()) {
+                // shrink to fit the column if needed
+                val maxW = gap - 2 * dp
+                val base = p.textSize
+                while (p.measureText(label) > maxW && p.textSize > 7 * dp) p.textSize -= 0.5f * dp
+                val ty = (bottom - bh - 3.5f * dp).coerceAtLeast(p.textSize)
+                val half = p.measureText(label) / 2
+                val tx = cx.coerceIn(half + 1 * dp, w - half - 1 * dp)
+                c.drawText(label, tx, ty, p)
+                p.textSize = base
             }
             c.drawText(labels.getOrElse(i) { "" }, cx, h - 2 * dp, txt)
         }
