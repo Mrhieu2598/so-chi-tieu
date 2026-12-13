@@ -347,6 +347,9 @@ details[open] .sumrow::after{transform:rotate(90deg)}
 .delb{flex:none;width:52px;min-height:52px;border-radius:16px;display:grid;place-items:center;background:color-mix(in srgb,var(--red) 12%,transparent)!important;color:var(--red);border:0;padding:0}
 .delb svg{width:20px;height:20px}
 .delb[hidden]{display:none}
+.flist .li[hidden]{display:none}
+.refb{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;min-height:46px;border:1.5px dashed color-mix(in srgb,var(--pri2) 45%,transparent);background:color-mix(in srgb,var(--pri2) 7%,transparent);color:var(--pri2);border-radius:16px;font:600 14px Inter,sans-serif;cursor:pointer}
+.refb svg{width:18px;height:18px}.refb[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -520,11 +523,13 @@ details[open] .sumrow::after{transform:rotate(90deg)}
   </div>
   <div class="card list flist">
     <label class="li"><span>Tên</span><input class="in sm" id="fName" placeholder="Cơm trưa, Grab…" autocomplete="off"></label>
+    <label class="li" id="fRefRow" hidden><span>Hoàn cho mục<small>Trừ vào chi tiêu của mục đó</small></span><select class="in sm" id="fRef"></select></label>
     <label class="li"><span>Tài khoản</span><select class="in sm" id="fAcc"></select></label>
     <label class="li"><span>Thời gian</span><input class="in sm" id="fDate" type="datetime-local"></label>
     <label class="li"><span>Ghi chú</span><input class="in sm" id="fNote" placeholder="Không bắt buộc" autocomplete="off"></label>
     <label class="li"><span>Không tính vào thống kê<small>Khoản trùng, chi hộ người khác…</small></span><input type="checkbox" class="sw" id="fExc"></label>
   </div>
+  <button class="refb" type="button" id="fRefund" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Ghi khoản được hoàn cho giao dịch này</button>
   <div class="src" id="fSrc" hidden></div>
   <div class="fbar"><button class="btn delb" type="button" id="fDel" hidden aria-label="Xoá giao dịch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button><button class="btn savb" type="button" id="fSave">Lưu giao dịch</button></div>
 </div></div>
@@ -688,6 +693,7 @@ function renderCard(){
 function monthStats(d){
  const x={e:0,i:0,n:0,by:{},places:{},big:[],spendDays:new Set()};
  for(const t of live()){if(!counts(t)||!inMonth(t,d))continue;
+  if(isRef(t)){x.e-=t.amount;x.by[t.refCat]=(x.by[t.refCat]||0)-t.amount;continue}
   if(t.type==='income'){x.i+=t.amount;continue}
   if(t.type!=='expense')continue;
   x.e+=t.amount;x.n++;x.by[t.cat]=(x.by[t.cat]||0)+t.amount;x.spendDays.add(new Date(t.ts).getDate());
@@ -798,13 +804,14 @@ function pushWidget(){pushReminders();
   const now=new Date();const m=new Date(now.getFullYear(),now.getMonth(),1);const {e,i}=sums(m);
   const today=dayKey(now);let td=0;const days=[],labels=[];
   for(let k=6;k>=0;k--){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-k);const dk=dayKey(d);let v=0;
-   for(const t of live())if(counts(t)&&t.type==='expense'&&dayKey(new Date(t.ts))===dk)v+=t.amount;
+   for(const t of live())if(counts(t)&&isEx(t)&&dayKey(new Date(t.ts))===dk)v+=ex(t);v=Math.max(0,v);
    days.push(v);labels.push(WD[d.getDay()]);if(dk===today)td=v}
   const pm=sums(new Date(now.getFullYear(),now.getMonth()-1,1));
   // compare with the same number of days of last month
-  const d0=now.getDate();let pe=0;for(const t of live())if(counts(t)&&t.type==='expense'){const x=new Date(t.ts);if(x.getFullYear()===new Date(now.getFullYear(),now.getMonth()-1,1).getFullYear()&&x.getMonth()===new Date(now.getFullYear(),now.getMonth()-1,1).getMonth()&&x.getDate()<=d0)pe+=t.amount}
+  const d0=now.getDate();let pe=0;for(const t of live())if(counts(t)&&isEx(t)){const x=new Date(t.ts);if(x.getFullYear()===new Date(now.getFullYear(),now.getMonth()-1,1).getFullYear()&&x.getMonth()===new Date(now.getFullYear(),now.getMonth()-1,1).getMonth()&&x.getDate()<=d0)pe+=ex(t)}
   const cp=pe?Math.round((e/pe-1)*100):null;
-  const by={};for(const t of live())if(counts(t)&&t.type==='expense'&&inMonth(t,m))by[t.cat]=(by[t.cat]||0)+t.amount;
+  const by={};for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,m))by[xc(t)]=(by[xc(t)]||0)+ex(t);
+  for(const k in by)if(by[k]<=0)delete by[k];
   const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]);
   const c=cardDue();
   const rec=live().filter(t=>t.amount&&!t.cancelled).sort((a,b)=>b.ts-a.ts).slice(0,4).map(t=>{const d=new Date(t.ts);return {n:t.name||CAT[t.cat]?.name||'',a:(t.type==='income'?'+':t.type==='transfer'?'':'−')+nf.format(t.amount),s:(CAT[t.cat]?.name||'')+' · '+ddmm(t.ts)+' '+pad(d.getHours())+':'+pad(d.getMinutes()),inc:t.type==='income'}});
@@ -916,8 +923,13 @@ function demoData(){
 /* ---------- maths ---------- */
 const live=()=>Object.values(txns).filter(t=>!t.deleted);
 const counts=t=>!t.deleted&&!t.excluded&&!t.cancelled&&t.type!=='transfer';
+/* a refund (income, category Hoàn tiền) tied to a spending category comes off that category's spending, not into income */
+const isRef=t=>t.type==='income'&&t.cat==='ho'&&!!t.refCat&&CAT[t.refCat]?.type==='expense';
+const isEx=t=>t.type==='expense'||isRef(t);
+const ex=t=>t.type==='expense'?t.amount:isRef(t)?-t.amount:0;
+const xc=t=>isRef(t)?t.refCat:t.cat;
 const inMonth=(t,d)=>{const x=new Date(t.ts);return x.getFullYear()===d.getFullYear()&&x.getMonth()===d.getMonth()};
-function sums(d){let e=0,i=0;for(const t of live())if(counts(t)&&inMonth(t,d)){if(t.type==='expense')e+=t.amount;else if(t.type==='income')i+=t.amount}return{e,i}}
+function sums(d){let e=0,i=0;for(const t of live())if(counts(t)&&inMonth(t,d)){if(isEx(t))e+=ex(t);else if(t.type==='income')i+=t.amount}return{e,i}}
 
 /* ---------- render ---------- */
 function render(){
@@ -955,6 +967,8 @@ function renderHome(){
  $('#sSave').textContent=i?Math.round((i-e)/i*100)+'%':'–';$('#sSaveN').textContent=i?(i>=e?'thu nhiều hơn chi':'chi vượt thu'):'chưa có thu nhập';
  // categories: donut + legend
  const by={};for(const t of exps)by[t.cat]=(by[t.cat]||0)+t.amount;
+ for(const t of live())if(counts(t)&&isRef(t)&&inMonth(t,cur))by[t.refCat]=(by[t.refCat]||0)-t.amount;
+ for(const k in by)if(by[k]<=0)delete by[k];
  const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]);
  $('#catNote').textContent=cats.length?'chạm để xem giao dịch':'';
  drawDonut(cats,e);
@@ -984,7 +998,7 @@ function drawDonut(cats,total){
  $('#donut').innerHTML=h;
 }
 function drawCharts(){drawDays();drawCum();drawSix();drawWd()}
-function dailyExp(d){const dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();const v=new Array(dim).fill(0);for(const t of live())if(counts(t)&&t.type==='expense'&&inMonth(t,d))v[new Date(t.ts).getDate()-1]+=t.amount;return v}
+function dailyExp(d){const dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();const v=new Array(dim).fill(0);for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,d))v[new Date(t.ts).getDate()-1]+=ex(t);for(let k=0;k<v.length;k++)v[k]=Math.max(0,v[k]);return v}
 function drawCum(){
  const s=$('#cumChart');const W=s.clientWidth,H=s.clientHeight;if(!W)return;
  const pm=new Date(cur.getFullYear(),cur.getMonth()-1,1);
@@ -1028,7 +1042,8 @@ function drawWd(){
  const start=new Date(stop.getFullYear(),stop.getMonth(),stop.getDate()-83);
  const sum=new Array(7).fill(0),cnt=new Array(7).fill(0);
  for(let d=new Date(start);d<stop;d.setDate(d.getDate()+1))cnt[d.getDay()]++;
- for(const t of live())if(counts(t)&&t.type==='expense'&&t.ts>=+start&&t.ts<+stop)sum[new Date(t.ts).getDay()]+=t.amount;
+ for(const t of live())if(counts(t)&&isEx(t)&&t.ts>=+start&&t.ts<+stop)sum[new Date(t.ts).getDay()]+=ex(t);
+ for(let k=0;k<7;k++)sum[k]=Math.max(0,sum[k]);
  const order=[1,2,3,4,5,6,0];const v=order.map(k=>cnt[k]?sum[k]/cnt[k]:0);const mx=Math.max(1,...v);const mi=v.indexOf(Math.max(...v));
  const T=16,B=20;const gw=W/7;const bw=Math.min(28,gw*.6);let h='';
  v.forEach((x,k)=>{const cx=gw*k+gw/2;const bh=Math.max((H-T-B)*x/mx,2);
@@ -1041,7 +1056,8 @@ let daySel=-1;
 function drawDays(){
  const s=$('#dayChart');const W=s.clientWidth,H=s.clientHeight;if(!W)return;
  const dim=new Date(cur.getFullYear(),cur.getMonth()+1,0).getDate();const v=new Array(dim).fill(0);
- for(const t of live())if(counts(t)&&t.type==='expense'&&inMonth(t,cur))v[new Date(t.ts).getDate()-1]+=t.amount;
+ for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,cur))v[new Date(t.ts).getDate()-1]+=ex(t);
+ for(let k=0;k<dim;k++)v[k]=Math.max(0,v[k]);
  const mx=Math.max(...v,1);const top=30,bot=20,gap=W<400?3:4;const bw=(W-gap*(dim-1))/dim;const ch=H-top-bot;
  const now=new Date();const isCur=now.getFullYear()===cur.getFullYear()&&now.getMonth()===cur.getMonth();
  const days=isCur?now.getDate():dim;const avg=v.slice(0,days).reduce((a,b)=>a+b,0)/Math.max(days,1);
@@ -1070,7 +1086,7 @@ function rowHtml(t){
  const cls=t.cancelled||t.excluded?'x':t.type==='income'?'in':'';
  const sign=t.type==='income'?'+':t.type==='transfer'?'':'−';
  let tags='';if(t.source==='mail')tags+='<span class="tag m">Mail</span>';if(t.source==='notif')tags+='<span class="tag m">Thông báo</span>';if(t.edited)tags+='<span class="tag">Đã sửa</span>';if(t.dupOf)tags+='<span class="tag">Trùng đơn</span>';if(t.cancelled)tags+='<span class="tag">Đã huỷ</span>';if(t.smart&&!t.edited)tags+='<span class="tag">Tự đoán</span>';if(t.kind==='infer')tags+='<span class="tag">Suy ra</span>';else if(t.review)tags+='<span class="tag">Cần xem</span>';
- return `<button class="row" data-id="${esc(t.id)}"><span class="av" style="background:${ccol(t.cat)}22;color:${ccol(t.cat)}">${esc(c.ab)}</span><span><div class="t">${esc(t.name||c.name)}${tags}</div><div class="s">${esc(c.name)} · ${esc(t.acc||'')} · ${pad(d.getHours())}:${pad(d.getMinutes())}</div></span><span class="amt ${cls}">${sign}${esc(nf.format(t.amount))}</span></button>`;
+ return `<button class="row" data-id="${esc(t.id)}"><span class="av" style="background:${ccol(t.cat)}22;color:${ccol(t.cat)}">${esc(c.ab)}</span><span><div class="t">${esc(t.name||c.name)}${tags}</div><div class="s">${isRef(t)?'Hoàn '+esc(CAT[t.refCat].name):esc(c.name)} · ${esc(t.acc||'')} · ${pad(d.getHours())}:${pad(d.getMinutes())}</div></span><span class="amt ${cls}">${sign}${esc(nf.format(t.amount))}</span></button>`;
 }
 /* swipe a row left to reveal Xoá; a long swipe deletes straight away */
 let swOpen=null;
@@ -1113,7 +1129,7 @@ function renderList(){
  if(!rows.length){$('#list').innerHTML='<div class="empty"><h3>Không có giao dịch</h3>Thử đổi tháng, bộ lọc, hoặc bấm + để thêm.</div>';return}
  let h='',last='';
  const groups={};for(const t of rows){const k=dayKey(new Date(t.ts));(groups[k]=groups[k]||[]).push(t)}
- for(const k of Object.keys(groups)){const d=new Date(groups[k][0].ts);let e=0;for(const t of groups[k])if(counts(t)&&t.type==='expense')e+=t.amount;
+ for(const k of Object.keys(groups)){const d=new Date(groups[k][0].ts);let e=0;for(const t of groups[k])if(counts(t)&&isEx(t))e+=ex(t);
   h+=`<div class="day"><span>${WD[d.getDay()]}, ${d.getDate()}/${d.getMonth()+1}</span><span>${e?'−'+nf.format(e):''}</span></div>`+groups[k].map(rowHtml).join('')}
  $('#list').innerHTML=h;bindRows($('#list'));
 }
@@ -1143,7 +1159,13 @@ function drawCats(){syncCats();
  $('#fCats').innerHTML=CATS[fType].map(c=>`<button class="ct" type="button" data-c="${esc(c[0])}" aria-pressed="${c[0]===fCat}"><i style="--c:${ccol(c[0])}">${esc(c[2])}</i><span>${esc(c[1])}</span></button>`).join('')
   +`<button class="ct add" type="button" id="catAdd"><i>+</i><span>Thêm</span></button>`;
  for(const b of document.querySelectorAll('#fCats .ct:not(.add)'))b.onclick=()=>{fCat=b.dataset.c;fCatTouched=true;$('#fSug').hidden=true;drawCats()};
- $('#catAdd').onclick=()=>openCatEd(true)}
+ $('#catAdd').onclick=()=>openCatEd(true);refRow()}
+function refRow(){const on=fType==='income'&&fCat==='ho';$('#fRefRow').hidden=!on;if(!on)return;
+ const sel=$('#fRef'),v=sel.value;sel.innerHTML='<option value="">Không (tính là thu nhập)</option>'+CATS.expense.map(c=>`<option value="${esc(c[0])}">${esc(c[1])}</option>`).join('');sel.value=v}
+/* refunds from email: tie them to the category of the earlier spend at the same place */
+function linkRefund(t){if(t.type!=='income'||t.cat!=='ho'||t.refCat)return;const k=ruleKey(t);if(!k)return;
+ const m=live().filter(x=>x.type==='expense'&&x.ts<=t.ts&&t.ts-x.ts<120*864e5&&ruleKey(x)===k&&(counts(x)||(x.dupOf&&txns[x.dupOf]&&counts(txns[x.dupOf])))).sort((a,b)=>b.ts-a.ts)[0];
+ if(m)t.refCat=m.dupOf&&txns[m.dupOf]?txns[m.dupOf].cat:m.cat}
 /* smart category: learned rules first, then past entries that look alike (same words, same time of day, similar amount, same account) */
 let fCatTouched=false,smT=null;
 function smartCat(q){
@@ -1172,7 +1194,7 @@ function smartCat(q){
  return {cat,conf,why};
 }
 function smartFill(t){
- if(t.ruled||t.edited)return;
+ linkRefund(t);if(t.ruled||t.edited)return;
  const fb=t.type==='expense'?(t.cat==='kh'||(t.kind==='notif'&&t.cat==='ck')):t.type==='income'?(t.cat==='tk'||t.cat==='nt'&&t.kind==='notif'):false;
  if(!fb)return;const s=smartCat(t);if(s&&s.conf>=.6&&CAT[s.cat]&&CAT[s.cat].type===t.type){t.cat=s.cat;t.smart=true}
 }
@@ -1198,6 +1220,9 @@ function delCat(id){const c=(meta.cats||[]).find(x=>x.id===id);if(!c)return;
  if(meta.rules)for(const k in meta.rules)if(meta.rules[k].cat===id)delete meta.rules[k];
  meta.cats=meta.cats.filter(x=>x.id!==id);store.saveMeta();if(fCat===id)fCat=fb;syncCats();drawCats();drawCatEd();render();
  toast('Đã xoá danh mục "'+c.name+'"'+(n?', '+n+' giao dịch chuyển sang '+CAT[fb].name:''))}
+$('#fRefund').onclick=()=>{const t=editing;if(!t)return;openForm(null);
+ setType('income');fCat='ho';fCatTouched=true;$('#fSug').hidden=true;drawCats();$('#fRef').value=CAT[t.cat]?.type==='expense'?t.cat:'';
+ $('#fAmt').value=nf.format(t.amount);fitAmt();$('#fName').value='Hoàn: '+(t.name||CAT[t.cat]?.name||'');$('#fAcc').value=ACCS.includes(t.acc)?t.acc:'Khác'};
 $('#catMng').onclick=()=>{const e=$('#catEd');if(e.hidden)openCatEd(false);else e.hidden=true};
 $('#ceClose').onclick=()=>{$('#catEd').hidden=true};
 $('#ceName').oninput=$('#ceAb').oninput=()=>{$('#cePrev').textContent=$('#ceAb').value.trim()||catAb($('#ceName').value||'?')};
@@ -1222,7 +1247,7 @@ function openForm(t){
  $('#fDate').value=toLocalInput(t?t.ts:Date.now());
  const a=$('#fAcc');if(t&&t.acc&&!ACCS.includes(t.acc)){const o=document.createElement('option');o.textContent=t.acc;a.appendChild(o)}a.value=t?t.acc||'Khác':'Tiền mặt';
  $('#fExc').checked=!!(t&&t.excluded);
- $('#fDel').hidden=!t;$('#catEd').hidden=true;ceSure=null;fCatTouched=!!t;$('#fSug').hidden=true;$('#fSave').textContent=t?'Lưu thay đổi':'Lưu giao dịch';
+ $('#fDel').hidden=!t;refRow();$('#fRef').value=t&&t.refCat||'';$('#fRefund').hidden=!(t&&t.type==='expense'&&!t.id.startsWith('demo'));$('#catEd').hidden=true;ceSure=null;fCatTouched=!!t;$('#fSug').hidden=true;$('#fSave').textContent=t?'Lưu thay đổi':'Lưu giao dịch';
  const src=$('#fSrc');
  if(t&&t.source==='mail'){src.hidden=false;src.innerHTML=(t.kind==='infer'?'Tự tính, ':'Lấy từ email ')+esc(t.kindLabel||t.kind)+(t.orig?(' · số tiền gốc '+esc(nf.format(t.orig.amount))+' ₫'):'')+(t.dupOf?'<br>Trùng với một đơn hàng đã có, nên mặc định không tính vào thống kê.':'')+(t.detail?'<br>'+esc(t.detail):'')+(/^https:\/\//.test(t.url||'')?` · <a href="${esc(t.url)}" target="_blank" rel="noopener">Mở email gốc</a>`:'')}
  else src.hidden=true;
@@ -1237,7 +1262,7 @@ function leaveDemo(){if(demo){demo=false;txns={}}}
 $('#fSave').onclick=()=>{
  const amount=+$('#fAmt').value.replace(/\D/g,'');if(!amount){$('#fAmt').focus();return}
  const ts=new Date($('#fDate').value).getTime()||Date.now();
- const base={type:fType,cat:fCat,amount,ts,name:$('#fName').value.trim(),note:$('#fNote').value.trim(),acc:$('#fAcc').value,excluded:$('#fExc').checked};
+ const base={type:fType,cat:fCat,amount,ts,name:$('#fName').value.trim(),note:$('#fNote').value.trim(),acc:$('#fAcc').value,excluded:$('#fExc').checked,refCat:fType==='income'&&fCat==='ho'&&$('#fRef').value||null};
  let t;
  if(editing&&!editing.id.startsWith('demo')){t=Object.assign({},editing,base);if(t.source==='mail'){t.edited=true;if(!t.orig)t.orig={amount:editing.amount,type:editing.type,cat:editing.cat,ts:editing.ts};t.review=false}}
  else{leaveDemo();t=Object.assign({id:'m_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),source:'manual',kind:'manual',created:Date.now()},base)}
@@ -1653,7 +1678,7 @@ async function aiRun(fc){const a=fc.args||{};
   return {count:r.length,total_amount:total,items:r.slice(0,40).map(aiT)};}
  case 'month_summary':{
   const m=/^(\d{4})-(\d{1,2})/.exec(a.month||'');const d=m?new Date(+m[1],m[2]-1,1):new Date();const {e,i}=sums(d);
-  const by={};for(const t of live())if(counts(t)&&t.type==='expense'&&inMonth(t,d))by[CAT[t.cat]?.name||t.cat]=(by[CAT[t.cat]?.name||t.cat]||0)+t.amount;
+  const by={};for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,d))by[CAT[xc(t)]?.name||xc(t)]=(by[CAT[xc(t)]?.name||xc(t)]||0)+ex(t);
   return {month:ymKey(d),total_expense:e,total_income:i,income_minus_expense:i-e,expense_by_category:by};}
  case 'get_balances':{const c=cardDue();return {balances:balances(),hsbc_due:c?{due:new Date(c.due).toLocaleDateString('vi-VN'),statement_debt:c.amount,paid_since_statement:c.paid,paid_off:c.done}:null}}
  case 'update_transaction':{
@@ -1671,7 +1696,7 @@ async function aiRun(fc){const a=fc.args||{};
   const m=/^(\d{4})-(\d{1,2})/.exec(a.month||'');if(!m)return {ok:false,error:'tháng không hợp lệ'};
   const cut=new Date(+m[1],m[2]-1,1).getTime();const L=live().filter(t=>t.ts<cut);
   if(!L.length)return {ok:true,deleted:0,note:'không có giao dịch nào trước '+ddmm(cut)+'/'+m[1]};
-  const e=L.filter(t=>counts(t)&&t.type==='expense').reduce((s,t)=>s+t.amount,0);
+  const e=L.filter(t=>counts(t)&&isEx(t)).reduce((s,t)=>s+ex(t),0);
   if(!await aiConfirm('Xoá dữ liệu cũ?',[`Xoá <b>${L.length}</b> giao dịch trước ngày <b>01/${pad(+m[2])}/${m[1]}</b> (tổng chi ${nf.format(e)} ₫).`,'<small>Không hoàn tác được. Nên bấm Sao lưu ở Cài đặt trước.</small>'],'Xoá '+L.length+' giao dịch',true))return {ok:false,cancelled:true};
   for(const t of L)aiDelete(t);store.flush();render();return {ok:true,deleted:L.length};}
  case 'open_screen':{const s=a.screen;if(s==='add')openForm(null);else if(['home','list','report','mail'].includes(s))go(s);return {ok:true}}
