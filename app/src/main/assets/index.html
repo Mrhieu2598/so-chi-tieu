@@ -1703,12 +1703,18 @@ async function aiRun(fc){const a=fc.args||{};
  }
  return {ok:false,error:'không có công cụ '+fc.name};
 }
+// keep thinking short: app commands don't need deep reasoning, and thinking is what made replies slow
+let aiNoThink=false;
+const aiThink=m=>aiNoThink?null:/^gemini-2\.5/.test(m)?{thinkingBudget:0}:{thinkingLevel:'low'};
 async function aiCall(){
- const body=JSON.stringify({systemInstruction:{parts:[{text:aiSys()}]},contents:aiHist,tools:aiTools()});
+ const base={systemInstruction:{parts:[{text:aiSys()}]},contents:aiHist,tools:aiTools()};
  for(;aiModelIx<AI_MODELS.length;aiModelIx++){
-  const r=JSON.parse(await nb('gemini',AI_MODELS[aiModelIx],body));
+  const m=AI_MODELS[aiModelIx],th=aiThink(m);
+  const body=JSON.stringify(th?Object.assign({generationConfig:{thinkingConfig:th}},base):base);
+  const r=JSON.parse(await nb('gemini',m,body));
   if(r.status===200)return JSON.parse(r.body);
   let msg='';try{msg=JSON.parse(r.body).error.message}catch(e){msg=(r.body||'').slice(0,200)}
+  if(r.status===400&&th&&/think/i.test(msg)){aiNoThink=true;aiModelIx--;continue} // model rejects the setting: retry without
   if(r.status===404||/not found|not supported/i.test(msg))continue;
   throw Object.assign(new Error(msg),{status:r.status});
  }
