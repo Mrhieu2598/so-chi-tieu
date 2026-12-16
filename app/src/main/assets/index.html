@@ -693,11 +693,13 @@ function renderCard(){
 function monthStats(d){
  const x={e:0,i:0,n:0,by:{},places:{},big:[],spendDays:new Set()};
  for(const t of live()){if(!counts(t)||!inMonth(t,d))continue;
-  if(isRef(t)){x.e-=t.amount;x.by[t.refCat]=(x.by[t.refCat]||0)-t.amount;continue}
+  if(isRef(t)){x.e-=t.amount;x.by[t.refCat]=(x.by[t.refCat]||0)-t.amount;x.refs=(x.refs||[]).concat(t);continue}
   if(t.type==='income'){x.i+=t.amount;continue}
   if(t.type!=='expense')continue;
   x.e+=t.amount;x.n++;x.by[t.cat]=(x.by[t.cat]||0)+t.amount;x.spendDays.add(new Date(t.ts).getDate());
   const k=(t.name||CAT[t.cat]?.name||'Khác').trim();const o=x.places[k]||(x.places[k]={v:0,n:0,c:t.cat});o.v+=t.amount;o.n++;x.big.push(t)}
+ for(const t of x.refs||[]){const o=t.refOf&&txns[t.refOf];const k=o?(o.name||CAT[o.cat]?.name||'Khác').trim():null;if(k&&x.places[k])x.places[k].v=Math.max(0,x.places[k].v-t.amount)}
+ for(const k in x.by)if(x.by[k]<=0)delete x.by[k];
  x.big.sort((a,b)=>b.amount-a.amount);return x;
 }
 const pct=(a,b)=>b?Math.round((a/b-1)*100):null;
@@ -804,11 +806,11 @@ function pushWidget(){pushReminders();
   const now=new Date();const m=new Date(now.getFullYear(),now.getMonth(),1);const {e,i}=sums(m);
   const today=dayKey(now);let td=0;const days=[],labels=[];
   for(let k=6;k>=0;k--){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-k);const dk=dayKey(d);let v=0;
-   for(const t of live())if(counts(t)&&isEx(t)&&dayKey(new Date(t.ts))===dk)v+=ex(t);v=Math.max(0,v);
+   for(const t of live())if(counts(t)&&isEx(t)&&dayKey(new Date(sts(t)))===dk)v+=ex(t);v=Math.max(0,v);
    days.push(v);labels.push(WD[d.getDay()]);if(dk===today)td=v}
   const pm=sums(new Date(now.getFullYear(),now.getMonth()-1,1));
   // compare with the same number of days of last month
-  const d0=now.getDate();let pe=0;for(const t of live())if(counts(t)&&isEx(t)){const x=new Date(t.ts);if(x.getFullYear()===new Date(now.getFullYear(),now.getMonth()-1,1).getFullYear()&&x.getMonth()===new Date(now.getFullYear(),now.getMonth()-1,1).getMonth()&&x.getDate()<=d0)pe+=ex(t)}
+  const d0=now.getDate();let pe=0;for(const t of live())if(counts(t)&&isEx(t)){const x=new Date(sts(t));if(x.getFullYear()===new Date(now.getFullYear(),now.getMonth()-1,1).getFullYear()&&x.getMonth()===new Date(now.getFullYear(),now.getMonth()-1,1).getMonth()&&x.getDate()<=d0)pe+=ex(t)}
   const cp=pe?Math.round((e/pe-1)*100):null;
   const by={};for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,m))by[xc(t)]=(by[xc(t)]||0)+ex(t);
   for(const k in by)if(by[k]<=0)delete by[k];
@@ -928,7 +930,9 @@ const isRef=t=>t.type==='income'&&t.cat==='ho'&&!!t.refCat&&CAT[t.refCat]?.type=
 const isEx=t=>t.type==='expense'||isRef(t);
 const ex=t=>t.type==='expense'?t.amount:isRef(t)?-t.amount:0;
 const xc=t=>isRef(t)?t.refCat:t.cat;
-const inMonth=(t,d)=>{const x=new Date(t.ts);return x.getFullYear()===d.getFullYear()&&x.getMonth()===d.getMonth()};
+// a refund recorded against a purchase counts in the purchase's month/day
+const sts=t=>{if(isRef(t)&&t.refOf){const o=txns[t.refOf];if(o&&!o.deleted)return o.ts}return t.ts};
+const inMonth=(t,d)=>{const x=new Date(sts(t));return x.getFullYear()===d.getFullYear()&&x.getMonth()===d.getMonth()};
 function sums(d){let e=0,i=0;for(const t of live())if(counts(t)&&inMonth(t,d)){if(isEx(t))e+=ex(t);else if(t.type==='income')i+=t.amount}return{e,i}}
 
 /* ---------- render ---------- */
@@ -976,10 +980,13 @@ function renderHome(){
  for(const el of document.querySelectorAll('#catLegend .lg'))el.onclick=()=>{catFilter=el.dataset.c;filt='all';go('list')};
  // top places
  const bn={};for(const t of exps){const k=(t.name||CAT[t.cat]?.name||'Khác').trim();const o=bn[k]||(bn[k]={v:0,n:0,c:t.cat});o.v+=t.amount;o.n++}
+ const refs=live().filter(t=>counts(t)&&isRef(t)&&inMonth(t,cur));
+ for(const t of refs){const o=t.refOf&&txns[t.refOf];const k=o?(o.name||CAT[o.cat]?.name||'Khác').trim():null;if(k&&bn[k])bn[k].v=Math.max(0,bn[k].v-t.amount)}
  const tops=Object.entries(bn).sort((a,b)=>b[1].v-a[1].v).slice(0,5);
  $('#top5').innerHTML=tops.length?tops.map(([k,o],ix)=>`<div><b style="background:${ccol(o.c)}22;color:${ccol(o.c)}">${ix+1}</b><span>${esc(k)}<small>${o.n} lần · ${esc(CAT[o.c]?.name||'')}</small></span><em>${short(o.v)}</em></div>`).join(''):'<p style="color:var(--mute);margin:0;font-size:14px">Chưa có dữ liệu.</p>';
  // accounts
  const ba={};for(const t of exps)ba[t.acc||'Khác']=(ba[t.acc||'Khác']||0)+t.amount;
+ for(const t of refs){const o=t.refOf&&txns[t.refOf];const a=(o&&o.acc)||t.acc||'Khác';if(ba[a])ba[a]=Math.max(0,ba[a]-t.amount)}
  const accs=Object.entries(ba).sort((a,b)=>b[1]-a[1]);const ma=accs[0]?accs[0][1]:1;
  const ACOL=['#0ea5e9','#8b5cf6','#f97316','#ec4899','#14b8a6','#eab308','#94a3b8'];
  $('#accBars').innerHTML=accs.map(([a,v],k)=>`<div class="bar" style="cursor:default"><span>${esc(a)}</span><span class="tr"><i style="width:${(v/ma*100).toFixed(1)}%;background:${ACOL[k%ACOL.length]}"></i></span><em>${short(v)}</em></div>`).join('')||'<p style="color:var(--mute);margin:0;font-size:14px">Chưa có dữ liệu.</p>';
@@ -998,7 +1005,7 @@ function drawDonut(cats,total){
  $('#donut').innerHTML=h;
 }
 function drawCharts(){drawDays();drawCum();drawSix();drawWd()}
-function dailyExp(d){const dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();const v=new Array(dim).fill(0);for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,d))v[new Date(t.ts).getDate()-1]+=ex(t);for(let k=0;k<v.length;k++)v[k]=Math.max(0,v[k]);return v}
+function dailyExp(d){const dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();const v=new Array(dim).fill(0);for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,d))v[new Date(sts(t)).getDate()-1]+=ex(t);for(let k=0;k<v.length;k++)v[k]=Math.max(0,v[k]);return v}
 function drawCum(){
  const s=$('#cumChart');const W=s.clientWidth,H=s.clientHeight;if(!W)return;
  const pm=new Date(cur.getFullYear(),cur.getMonth()-1,1);
@@ -1042,7 +1049,7 @@ function drawWd(){
  const start=new Date(stop.getFullYear(),stop.getMonth(),stop.getDate()-83);
  const sum=new Array(7).fill(0),cnt=new Array(7).fill(0);
  for(let d=new Date(start);d<stop;d.setDate(d.getDate()+1))cnt[d.getDay()]++;
- for(const t of live())if(counts(t)&&isEx(t)&&t.ts>=+start&&t.ts<+stop)sum[new Date(t.ts).getDay()]+=ex(t);
+ for(const t of live())if(counts(t)&&isEx(t)&&sts(t)>=+start&&sts(t)<+stop)sum[new Date(sts(t)).getDay()]+=ex(t);
  for(let k=0;k<7;k++)sum[k]=Math.max(0,sum[k]);
  const order=[1,2,3,4,5,6,0];const v=order.map(k=>cnt[k]?sum[k]/cnt[k]:0);const mx=Math.max(1,...v);const mi=v.indexOf(Math.max(...v));
  const T=16,B=20;const gw=W/7;const bw=Math.min(28,gw*.6);let h='';
@@ -1056,7 +1063,7 @@ let daySel=-1;
 function drawDays(){
  const s=$('#dayChart');const W=s.clientWidth,H=s.clientHeight;if(!W)return;
  const dim=new Date(cur.getFullYear(),cur.getMonth()+1,0).getDate();const v=new Array(dim).fill(0);
- for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,cur))v[new Date(t.ts).getDate()-1]+=ex(t);
+ for(const t of live())if(counts(t)&&isEx(t)&&inMonth(t,cur))v[new Date(sts(t)).getDate()-1]+=ex(t);
  for(let k=0;k<dim;k++)v[k]=Math.max(0,v[k]);
  const mx=Math.max(...v,1);const top=30,bot=20,gap=W<400?3:4;const bw=(W-gap*(dim-1))/dim;const ch=H-top-bot;
  const now=new Date();const isCur=now.getFullYear()===cur.getFullYear()&&now.getMonth()===cur.getMonth();
@@ -1118,7 +1125,7 @@ function renderList(){
  for(const c of document.querySelectorAll('#flt .chip'))c.onclick=()=>{if(c.dataset.f==='__cat')catFilter=null;else{filt=c.dataset.f;catFilter=null}renderList()};
  const q=plain($('#q').value.trim());
  let rows=live().filter(t=>inMonth(t,cur));
- if(catFilter)rows=rows.filter(t=>t.cat===catFilter&&counts(t));
+ if(catFilter)rows=rows.filter(t=>(t.cat===catFilter||isRef(t)&&t.refCat===catFilter)&&counts(t));
  else if(['expense','income','transfer'].includes(filt))rows=rows.filter(t=>t.type===filt);
  else if(filt==='mail'||filt==='manual'||filt==='notif')rows=rows.filter(t=>t.source===filt);
  else if(filt==='edited')rows=rows.filter(t=>t.edited);
@@ -1167,7 +1174,7 @@ function linkRefund(t){if(t.type!=='income'||t.cat!=='ho'||t.refCat)return;const
  const m=live().filter(x=>x.type==='expense'&&x.ts<=t.ts&&t.ts-x.ts<120*864e5&&ruleKey(x)===k&&(counts(x)||(x.dupOf&&txns[x.dupOf]&&counts(txns[x.dupOf])))).sort((a,b)=>b.ts-a.ts)[0];
  if(m)t.refCat=m.dupOf&&txns[m.dupOf]?txns[m.dupOf].cat:m.cat}
 /* smart category: learned rules first, then past entries that look alike (same words, same time of day, similar amount, same account) */
-let fCatTouched=false,smT=null;
+let fCatTouched=false,smT=null,fRefOf=null;
 function smartCat(q){
  if(q.name){const k=ruleKey({name:q.name});const r=k&&meta.rules&&meta.rules[k];if(r&&r.type===q.type&&CAT[r.cat])return {cat:r.cat,conf:1,why:'theo "'+shorten(r.name||q.name)+'" lần trước'}}
  const toks=new Set(plain(q.name||'').split(/[^a-z0-9]+/).filter(w=>w.length>=2&&!/^\d+$/.test(w)));
@@ -1222,7 +1229,7 @@ function delCat(id){const c=(meta.cats||[]).find(x=>x.id===id);if(!c)return;
  toast('Đã xoá danh mục "'+c.name+'"'+(n?', '+n+' giao dịch chuyển sang '+CAT[fb].name:''))}
 $('#fRefund').onclick=()=>{const t=editing;if(!t)return;openForm(null);
  setType('income');fCat='ho';fCatTouched=true;$('#fSug').hidden=true;drawCats();$('#fRef').value=CAT[t.cat]?.type==='expense'?t.cat:'';
- $('#fAmt').value=nf.format(t.amount);fitAmt();$('#fName').value='Hoàn: '+(t.name||CAT[t.cat]?.name||'');$('#fAcc').value=ACCS.includes(t.acc)?t.acc:'Khác'};
+ fRefOf=t.id;$('#fAmt').value=nf.format(t.amount);fitAmt();$('#fName').value='Hoàn: '+(t.name||CAT[t.cat]?.name||'');$('#fAcc').value=ACCS.includes(t.acc)?t.acc:'Khác'};
 $('#catMng').onclick=()=>{const e=$('#catEd');if(e.hidden)openCatEd(false);else e.hidden=true};
 $('#ceClose').onclick=()=>{$('#catEd').hidden=true};
 $('#ceName').oninput=$('#ceAb').oninput=()=>{$('#cePrev').textContent=$('#ceAb').value.trim()||catAb($('#ceName').value||'?')};
@@ -1247,7 +1254,7 @@ function openForm(t){
  $('#fDate').value=toLocalInput(t?t.ts:Date.now());
  const a=$('#fAcc');if(t&&t.acc&&!ACCS.includes(t.acc)){const o=document.createElement('option');o.textContent=t.acc;a.appendChild(o)}a.value=t?t.acc||'Khác':'Tiền mặt';
  $('#fExc').checked=!!(t&&t.excluded);
- $('#fDel').hidden=!t;refRow();$('#fRef').value=t&&t.refCat||'';$('#fRefund').hidden=!(t&&t.type==='expense'&&!t.id.startsWith('demo'));$('#catEd').hidden=true;ceSure=null;fCatTouched=!!t;$('#fSug').hidden=true;$('#fSave').textContent=t?'Lưu thay đổi':'Lưu giao dịch';
+ $('#fDel').hidden=!t;fRefOf=null;refRow();$('#fRef').value=t&&t.refCat||'';$('#fRefund').hidden=!(t&&t.type==='expense'&&!t.id.startsWith('demo'));$('#catEd').hidden=true;ceSure=null;fCatTouched=!!t;$('#fSug').hidden=true;$('#fSave').textContent=t?'Lưu thay đổi':'Lưu giao dịch';
  const src=$('#fSrc');
  if(t&&t.source==='mail'){src.hidden=false;src.innerHTML=(t.kind==='infer'?'Tự tính, ':'Lấy từ email ')+esc(t.kindLabel||t.kind)+(t.orig?(' · số tiền gốc '+esc(nf.format(t.orig.amount))+' ₫'):'')+(t.dupOf?'<br>Trùng với một đơn hàng đã có, nên mặc định không tính vào thống kê.':'')+(t.detail?'<br>'+esc(t.detail):'')+(/^https:\/\//.test(t.url||'')?` · <a href="${esc(t.url)}" target="_blank" rel="noopener">Mở email gốc</a>`:'')}
  else src.hidden=true;
@@ -1263,6 +1270,7 @@ $('#fSave').onclick=()=>{
  const amount=+$('#fAmt').value.replace(/\D/g,'');if(!amount){$('#fAmt').focus();return}
  const ts=new Date($('#fDate').value).getTime()||Date.now();
  const base={type:fType,cat:fCat,amount,ts,name:$('#fName').value.trim(),note:$('#fNote').value.trim(),acc:$('#fAcc').value,excluded:$('#fExc').checked,refCat:fType==='income'&&fCat==='ho'&&$('#fRef').value||null};
+ if(!editing&&fRefOf&&base.refCat)base.refOf=fRefOf;
  let t;
  if(editing&&!editing.id.startsWith('demo')){t=Object.assign({},editing,base);if(t.source==='mail'){t.edited=true;if(!t.orig)t.orig={amount:editing.amount,type:editing.type,cat:editing.cat,ts:editing.ts};t.review=false}}
  else{leaveDemo();t=Object.assign({id:'m_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),source:'manual',kind:'manual',created:Date.now()},base)}
