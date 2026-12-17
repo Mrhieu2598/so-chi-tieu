@@ -367,6 +367,20 @@ details[open] .sumrow::after{transform:rotate(90deg)}
 .fc i{width:8px;height:8px;border-radius:99px}.fc[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}.fc[aria-pressed=true] i{background:#fff!important}
 .fpanel .lnk{margin-top:10px;padding:0}
 .factive{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px}.factive:empty{display:none}.factive .chip{min-height:32px;padding:4px 12px;font-size:13px}
+
+.rules>summary small{display:block;font-size:12.5px;color:var(--mute);font-weight:400}
+.rg{border-top:1px solid var(--line)}
+.rg summary{display:flex;align-items:center;gap:10px;min-height:46px;cursor:pointer;list-style:none;font-size:15px}
+.rg summary::-webkit-details-marker{display:none}
+.rg summary i{width:10px;height:10px;border-radius:99px;flex:none}
+.rg summary span{flex:1}
+.rg summary em{font-style:normal;font-size:12px;color:var(--mute);background:var(--soft);border-radius:99px;padding:2px 9px}
+.rg summary::after{content:'›';color:var(--mute);font-size:20px;transition:transform .2s}
+.rg[open] summary::after{transform:rotate(90deg)}
+.rchips{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 12px 20px}
+.rc{display:inline-flex;align-items:center;gap:4px;background:var(--soft);border-radius:99px;padding:4px 4px 4px 11px;font-size:13px;max-width:100%}
+.rc button{border:0;background:none;color:var(--mute);width:24px;height:24px;border-radius:99px;cursor:pointer;font-size:12px}
+.rc button:active{background:var(--line)}
 </style>
 </head>
 <body>
@@ -1637,11 +1651,22 @@ $('#resBtn').onclick=async()=>{let d;try{d=JSON.parse(await nb('openFile'))}catc
  if(demo){demo=false;txns={}}let n=0;for(const id in d.txns)if(!txns[id]){txns[id]=d.txns[id];n++}
  if(d.meta){meta.seen=[...new Set([...(meta.seen||[]),...(d.meta.seen||[])])];meta.anchors=[...(meta.anchors||[]),...(d.meta.anchors||[])].sort((a,b)=>a.ts-b.ts);if(!meta.lastSync)meta.lastSync=d.meta.lastSync||0}
  store.flush();render();toast('Đã nhập '+n+' giao dịch mới')};
+let rulesOpen=false,rulesQ='';const rulesGrp=new Set();
 function renderRules(){
  const el=$('#rulesBox');const r=Object.entries(meta.rules||{});if(!r.length){el.style.display='none';return}
  el.style.display='';
- el.innerHTML='<h3>Phân loại đã học</h3><p>Khi bạn đổi danh mục một giao dịch, các giao dịch sau ở cùng nơi sẽ tự vào danh mục đó.</p>'+
-  r.map(([k,v])=>`<div class="skip"><div><b>${esc(v.name||k)}</b><small>→ ${esc(CAT[v.cat]?.name||v.cat)}</small></div><button class="btn red" style="min-height:36px;padding:6px 12px" data-k="${esc(k)}">Xoá</button></div>`).join('');
+ const q=plain(rulesQ);const by={};
+ for(const [k,v] of r){if(q&&!plain(v.name||k).includes(q))continue;(by[v.cat]=by[v.cat]||[]).push([k,v])}
+ const groups=Object.entries(by).sort((a,b)=>b[1].length-a[1].length);
+ el.innerHTML=`<details class="rules"${rulesOpen?' open':''}><summary class="sumrow"><span>Phân loại đã học<small>${r.length} nơi, ${Object.keys(Object.fromEntries(r.map(([k,v])=>[v.cat,1]))).length} danh mục · chạm để xem</small></span></summary>
+  <p class="hint" style="margin:6px 0 10px">Khi bạn đổi danh mục một giao dịch, các giao dịch sau ở cùng nơi tự vào danh mục đó. Bấm ✕ để quên một nơi.</p>
+  ${r.length>12?`<input class="in" id="rulesQ" placeholder="Tìm nơi…" value="${esc(rulesQ)}" style="margin-bottom:8px;min-height:40px;padding:8px 12px">`:''}
+  ${groups.map(([c,L])=>`<details class="rg"${rulesGrp.has(c)||q?' open':''} data-c="${esc(c)}"><summary><i style="background:${ccol(c)}"></i><span>${esc(CAT[c]?.name||c)}</span><em>${L.length}</em></summary>
+   <div class="rchips">${L.sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name))).map(([k,v])=>`<span class="rc">${esc(shorten(v.name||k))}<button data-k="${esc(k)}" aria-label="Quên ${esc(v.name||k)}">✕</button></span>`).join('')}</div></details>`).join('')||'<p class="hint">Không có nơi nào khớp.</p>'}
+ </details>`;
+ el.querySelector('details.rules').ontoggle=e=>{rulesOpen=e.target.open};
+ for(const d of el.querySelectorAll('details.rg'))d.ontoggle=()=>{d.open?rulesGrp.add(d.dataset.c):rulesGrp.delete(d.dataset.c)};
+ const qi=$('#rulesQ');if(qi)qi.oninput=()=>{rulesQ=qi.value;const pos=qi.selectionStart;renderRules();const n=$('#rulesQ');n.focus();n.setSelectionRange(pos,pos)};
  for(const b of el.querySelectorAll('button[data-k]'))b.onclick=()=>{delete meta.rules[b.dataset.k];store.saveMeta();renderRules()};
 }
 $('#repBtn').onclick=()=>go('report');
