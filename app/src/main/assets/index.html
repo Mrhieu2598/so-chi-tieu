@@ -350,6 +350,23 @@ details[open] .sumrow::after{transform:rotate(90deg)}
 .flist .li[hidden]{display:none}
 .refb{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;min-height:46px;border:1.5px dashed color-mix(in srgb,var(--pri2) 45%,transparent);background:color-mix(in srgb,var(--pri2) 7%,transparent);color:var(--pri2);border-radius:16px;font:600 14px Inter,sans-serif;cursor:pointer}
 .refb svg{width:18px;height:18px}.refb[hidden]{display:none}
+
+/* grouped list filters */
+.fbar2{display:flex;gap:8px;align-items:center;padding:4px 16px 8px}
+.seg.ftype2{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;margin:0;border-radius:12px;padding:3px;background:var(--soft)}
+.seg.ftype2 button{min-height:34px;border-radius:9px;font-size:13.5px;padding:0}
+.fbtn{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:12px;min-height:40px;padding:0 12px;font:600 13.5px Inter,sans-serif;color:var(--ink);cursor:pointer}
+.fbtn svg{width:16px;height:16px}.fbtn[aria-expanded=true]{border-color:var(--pri);color:var(--pri)}
+.fbtn b{background:var(--pri);color:#fff;border-radius:99px;font-size:11px;min-width:18px;height:18px;display:grid;place-items:center;padding:0 5px}
+.fbtn b[hidden]{display:none}
+.fpanel{margin:0 16px 8px;background:var(--card);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow)}
+.fpanel[hidden]{display:none}
+.fg+.fg{margin-top:10px}.fg small{display:block;font-size:11.5px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
+.fg>div{display:flex;flex-wrap:wrap;gap:6px}
+.fc{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:none;border-radius:99px;padding:5px 11px;font:500 13px Inter,sans-serif;color:var(--ink);cursor:pointer;min-height:32px}
+.fc i{width:8px;height:8px;border-radius:99px}.fc[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}.fc[aria-pressed=true] i{background:#fff!important}
+.fpanel .lnk{margin-top:10px;padding:0}
+.factive{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px}.factive:empty{display:none}.factive .chip{min-height:32px;padding:4px 12px;font-size:13px}
 </style>
 </head>
 <body>
@@ -418,7 +435,9 @@ details[open] .sumrow::after{transform:rotate(90deg)}
 
   <section class="view" id="v-list">
     <div class="search"><input id="q" type="search" placeholder="Tìm theo tên, ghi chú, số tiền" autocomplete="off"></div>
-    <div class="chips" id="flt"></div>
+    <div class="fbar2"><div class="seg ftype2" id="fltType"></div><button class="fbtn" id="fltBtn" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Lọc<b id="fltN" hidden></b></button></div>
+    <div class="fpanel" id="fltPanel" hidden></div>
+    <div class="factive" id="fltOn"></div>
     <div id="list"></div>
   </section>
 
@@ -588,7 +607,7 @@ const guessCat=(text,type)=>{if(type==='income')return 'nt';if(type==='transfer'
 /* ---------- state ---------- */
 let txns={};let meta={lastSync:0,seen:[],q:DEFAULT_Q,auto:true};let demo=false;
 let view='home';let cur=new Date();cur=new Date(cur.getFullYear(),cur.getMonth(),1);
-let filt='all';let catFilter=null;
+let filt='all';let catFilter=null;let fsrc=null,fst=null;
 
 /* ---------- storage: claude db (private per person) with localStorage fallback ---------- */
 const LS='sochitieu.v1';
@@ -1132,18 +1151,30 @@ function bindRows(root){for(const r of root.querySelectorAll('.row')){
   const stop=ev=>{ev.stopPropagation();ev.preventDefault()};r.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>r.removeEventListener('click',stop,{capture:true}),350)});
 }}
 
-const FL=[['all','Tất cả'],['expense','Chi'],['income','Thu'],['transfer','Chuyển'],['mail','Từ email'],['notif','Thông báo'],['manual','Tự thêm'],['edited','Đã sửa'],['review','Cần xem'],['infer','Suy ra']];
+$('#fltBtn').onclick=()=>{const p=$('#fltPanel');p.hidden=!p.hidden;$('#fltBtn').setAttribute('aria-expanded',!p.hidden)};
+const FL_TYPE=[['all','Tất cả'],['expense','Chi'],['income','Thu'],['transfer','Chuyển']];
+const FL_SRC=[['mail','Email'],['notif','Thông báo VCB'],['manual','Tự thêm']];
+const FL_ST=[['review','Cần xem'],['edited','Đã sửa'],['infer','Suy ra'],['smart','Tự đoán']];
 function renderList(){
- $('#flt').innerHTML=(catFilter?`<button class="chip" aria-pressed="true" data-f="__cat">${esc(CAT[catFilter]?.name||'')} ✕</button>`:'')+FL.map(([k,l])=>`<button class="chip" data-f="${k}" aria-pressed="${!catFilter&&filt===k}">${l}</button>`).join('');
- for(const c of document.querySelectorAll('#flt .chip'))c.onclick=()=>{if(c.dataset.f==='__cat')catFilter=null;else{filt=c.dataset.f;catFilter=null}renderList()};
+ $('#fltType').innerHTML=FL_TYPE.map(([k,l])=>`<button data-f="${k}" aria-pressed="${filt===k}">${l}</button>`).join('');
+ for(const b of document.querySelectorAll('#fltType button'))b.onclick=()=>{filt=b.dataset.f;if(catFilter&&filt!=='all'&&filt!=='expense')catFilter=null;renderList()};
+ const n=(fsrc?1:0)+(fst?1:0)+(catFilter?1:0);const fn=$('#fltN');fn.hidden=!n;fn.textContent=n;
+ const grp=(title,key,items,cur)=>`<div class="fg"><small>${title}</small><div>${items.map(([k,l,c])=>`<button class="fc" data-g="${key}" data-k="${esc(k)}" aria-pressed="${cur===k}">${c?`<i style="background:${c}"></i>`:''}${esc(l)}</button>`).join('')}</div></div>`;
+ const cats=(filt==='income'?CATS.income:filt==='transfer'?CATS.transfer:filt==='all'?CATS.expense.concat(CATS.income):CATS.expense).map(c=>[c[0],c[1],ccol(c[0])]);
+ $('#fltPanel').innerHTML=grp('Danh mục','cat',cats,catFilter)+grp('Nguồn','src',FL_SRC,fsrc)+grp('Trạng thái','st',FL_ST,fst)+(n?'<button class="lnk" id="fltClr">Bỏ tất cả bộ lọc</button>':'');
+ for(const b of document.querySelectorAll('#fltPanel .fc'))b.onclick=()=>{const k=b.dataset.k,g=b.dataset.g;
+  if(g==='cat')catFilter=catFilter===k?null:k;else if(g==='src')fsrc=fsrc===k?null:k;else fst=fst===k?null:k;renderList()};
+ const clr=$('#fltClr');if(clr)clr.onclick=()=>{fsrc=fst=catFilter=null;renderList()};
+ const on=[catFilter&&['cat',CAT[catFilter]?.name],fsrc&&['src',FL_SRC.find(x=>x[0]===fsrc)[1]],fst&&['st',FL_ST.find(x=>x[0]===fst)[1]]].filter(Boolean);
+ $('#fltOn').innerHTML=on.map(([g,l])=>`<button class="chip" aria-pressed="true" data-g="${g}">${esc(l||'')} ✕</button>`).join('');
+ for(const b of document.querySelectorAll('#fltOn .chip'))b.onclick=()=>{const g=b.dataset.g;if(g==='cat')catFilter=null;else if(g==='src')fsrc=null;else fst=null;renderList()};
  const q=plain($('#q').value.trim());
  let rows=live().filter(t=>inMonth(t,cur));
  if(catFilter)rows=rows.filter(t=>(t.cat===catFilter||isRef(t)&&t.refCat===catFilter)&&counts(t));
- else if(['expense','income','transfer'].includes(filt))rows=rows.filter(t=>t.type===filt);
- else if(filt==='mail'||filt==='manual'||filt==='notif')rows=rows.filter(t=>t.source===filt);
- else if(filt==='edited')rows=rows.filter(t=>t.edited);
- else if(filt==='infer')rows=rows.filter(t=>t.kind==='infer');
- else if(filt==='review')rows=rows.filter(t=>t.review||t.dupOf);
+ if(['expense','income','transfer'].includes(filt))rows=rows.filter(t=>t.type===filt||(catFilter&&filt==='expense'&&isRef(t)));
+ if(fsrc)rows=rows.filter(t=>t.source===fsrc);
+ if(fst==='edited')rows=rows.filter(t=>t.edited);else if(fst==='infer')rows=rows.filter(t=>t.kind==='infer');
+ else if(fst==='review')rows=rows.filter(t=>t.review||t.dupOf);else if(fst==='smart')rows=rows.filter(t=>t.smart&&!t.edited);
  if(q)rows=rows.filter(t=>plain([t.name,t.note,t.acc,CAT[t.cat]?.name,t.amount].join(' ')).includes(q.replace(/[.,]/g,''))||plain([t.name,t.note].join(' ')).includes(q));
  rows.sort((a,b)=>b.ts-a.ts);
  if(!rows.length){$('#list').innerHTML='<div class="empty"><h3>Không có giao dịch</h3>Thử đổi tháng, bộ lọc, hoặc bấm + để thêm.</div>';return}
