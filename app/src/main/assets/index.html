@@ -617,7 +617,11 @@ const DAY=864e5;
 const ddmm=ts=>{const d=new Date(ts);return pad(d.getDate())+'/'+pad(d.getMonth()+1)};
 const CARDPAY=/hsbc|the tin dung|credit card|tra no the|thanh toan the|tt the|tra the|card payment/i;
 function cardDue(){
- const st=(meta.stmts||[]).slice(-1)[0];if(!st)return null;
+ let st=(meta.stmts||[]).slice(-1)[0],guess=false;
+ // HSBC sends the statement on the 20th–22nd: if this month's email hasn't come by the 23rd, assume the 20th
+ const hasCard=st||live().some(t=>t.acc==='Thẻ HSBC');if(!hasCard)return null;
+ {const n=new Date(),exp=new Date(n.getFullYear(),n.getMonth()-(n.getDate()>=23?0:1),20).getTime();
+  if(!st||st<exp-5*DAY){st=exp;guess=true}}
  const due=new Date(st);due.setDate(due.getDate()+(+meta.dueDays||25));due.setHours(9,0,0,0);
  // statement debt: typed from the PDF if the person did, else the app's running card debt at the start of the statement day
  const typed=meta.stmtAmt&&meta.stmtAmt[st];const cd=typed==null?cardDebt(st):null;
@@ -626,9 +630,9 @@ function cardDue(){
  const pays=live().filter(t=>t.type==='transfer'&&t.cat==='tt'&&t.ts>=st&&!t.cancelled).sort((a,b)=>a.ts-b.ts);
  let paid=0;for(const t of pays){if(amount!=null&&paid>=amount)break;paid+=t.amount}
  if(amount!=null)paid=Math.min(paid,amount);
- const done=amount!=null?paid>=amount-1000:false;
+ const done=amount!=null?(amount<=0||paid>=amount-1000):false;
  const left=Math.ceil((+due-Date.now())/DAY);
- return {st,due:+due,amount,paid,done,left,typed:typed!=null};
+ return {st,due:+due,amount,paid,done,left,typed:typed!=null,guess,extra:Math.max(0,pays.reduce((a,t)=>a+t.amount,0)-paid)};
 }
 /* privacy: amounts hidden as ****** until the eye is tapped (resets each time the app opens) */
 const reveal={hero:false,bal:false};const MASK='******';
@@ -687,9 +691,9 @@ function renderBal(){
 function renderCard(){
  const el=$('#cardBox');const c=cardDue();if(!c){el.style.display='none';return}
  el.style.display='';
- const [cls,label]=c.done?['ok','Đã trả đủ']:c.left<0?['bad','Quá hạn '+(-c.left)+' ngày']:c.left<=(+meta.dueBefore||3)?['warn','Còn '+c.left+' ngày']:['','Còn '+c.left+' ngày'];
+ const [cls,label]=c.done?['ok',c.amount<=0?'Không có dư nợ':'Đã trả đủ']:c.left<0?['bad','Quá hạn '+(-c.left)+' ngày']:c.left<=(+meta.dueBefore||3)?['warn','Còn '+c.left+' ngày']:['','Còn '+c.left+' ngày'];
  el.innerHTML=`<h2>Thẻ tín dụng HSBC<span class="st ${cls}">${label}</span></h2>
- <div class="due"><div><small>Ngày sao kê</small><b>${ddmm(c.st)}</b></div><div><small>Hạn trả (ước tính)</small><b>${ddmm(c.due)}</b></div><div><small>Dư nợ sao kê ${c.typed?'(nhập tay)':'(app tính)'}</small><b>${c.amount!=null?short(c.amount):'?'}</b> <button class="lnk" id="stEd" style="font-size:12px;padding:0 2px">Sửa</button></div><div><small>Đã trả từ sao kê</small><b>${short(c.paid)}</b>${c.amount!=null&&!c.done?'<small>Còn phải trả '+short(Math.max(0,c.amount-c.paid))+'</small>':''}</div></div>
+ <div class="due"><div><small>Ngày sao kê${c.guess?' (dự kiến, chưa có email)':''}</small><b>${ddmm(c.st)}</b></div><div><small>Hạn trả (ước tính)</small><b>${ddmm(c.due)}</b></div><div><small>Dư nợ sao kê ${c.typed?'(nhập tay)':'(app tính)'}</small><b>${c.amount!=null?short(c.amount):'?'}</b> <button class="lnk" id="stEd" style="font-size:12px;padding:0 2px">Sửa</button></div><div><small>Đã trả từ sao kê</small><b>${short(c.paid)}</b>${c.amount!=null&&!c.done?'<small>Còn phải trả '+short(Math.max(0,c.amount-c.paid))+'</small>':''}${c.extra>0?'<small>Trả thêm '+short(c.extra)+' (tính cho kỳ sau)</small>':''}</div></div>
  <div id="stRow" hidden style="display:flex;gap:8px;margin-top:10px"><input class="in" id="stIn" inputmode="numeric" placeholder="Dư nợ trên sao kê PDF" style="flex:1"><button class="btn" id="stOk">Lưu</button></div>
  <p class="hint">Dư nợ sao kê = dư nợ thẻ app tính được đến ngày sao kê ${ddmm(c.st)}, hoặc số bạn nhập từ sao kê PDF. Đã trả = các lần chuyển trả thẻ từ ngày sao kê, chỉ tính đến khi đủ dư nợ sao kê. Hạn trả = ngày sao kê + ${+meta.dueDays||25} ngày.</p>`;
  $('#stEd').onclick=()=>{const r=$('#stRow');r.hidden=!r.hidden;r.style.display=r.hidden?'none':'flex';if(!r.hidden){$('#stIn').value=c.typed?nf.format(c.amount):'';$('#stIn').focus()}};
