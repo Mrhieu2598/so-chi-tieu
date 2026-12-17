@@ -619,12 +619,16 @@ const CARDPAY=/hsbc|the tin dung|credit card|tra no the|thanh toan the|tt the|tr
 function cardDue(){
  const st=(meta.stmts||[]).slice(-1)[0];if(!st)return null;
  const due=new Date(st);due.setDate(due.getDate()+(+meta.dueDays||25));due.setHours(9,0,0,0);
- const al=live().filter(t=>t.kind==='hsbc'&&t.debt!=null&&t.ts<=st+12*36e5).sort((a,b)=>b.ts-a.ts)[0];
- const amount=al?al.debt:null;
- const paid=live().filter(t=>t.type==='transfer'&&t.cat==='tt'&&t.ts>st-DAY&&!t.cancelled).reduce((a,t)=>a+t.amount,0);
+ // statement debt: typed from the PDF if the person did, else the app's running card debt at the start of the statement day
+ const typed=meta.stmtAmt&&meta.stmtAmt[st];const cd=typed==null?cardDebt(st):null;
+ const amount=typed!=null?+typed:cd?Math.round(cd.debt):null;
+ // paid = card payments from the statement day on, counted only up to the statement debt; later payments go to the next cycle
+ const pays=live().filter(t=>t.type==='transfer'&&t.cat==='tt'&&t.ts>=st&&!t.cancelled).sort((a,b)=>a.ts-b.ts);
+ let paid=0;for(const t of pays){if(amount!=null&&paid>=amount)break;paid+=t.amount}
+ if(amount!=null)paid=Math.min(paid,amount);
  const done=amount!=null?paid>=amount-1000:false;
  const left=Math.ceil((+due-Date.now())/DAY);
- return {st,due:+due,amount,paid,done,left};
+ return {st,due:+due,amount,paid,done,left,typed:typed!=null};
 }
 /* privacy: amounts hidden as ****** until the eye is tapped (resets each time the app opens) */
 const reveal={hero:false,bal:false};const MASK='******';
@@ -685,8 +689,13 @@ function renderCard(){
  el.style.display='';
  const [cls,label]=c.done?['ok','Đã trả đủ']:c.left<0?['bad','Quá hạn '+(-c.left)+' ngày']:c.left<=(+meta.dueBefore||3)?['warn','Còn '+c.left+' ngày']:['','Còn '+c.left+' ngày'];
  el.innerHTML=`<h2>Thẻ tín dụng HSBC<span class="st ${cls}">${label}</span></h2>
- <div class="due"><div><small>Ngày sao kê</small><b>${ddmm(c.st)}</b></div><div><small>Hạn trả (ước tính)</small><b>${ddmm(c.due)}</b></div><div><small>Dư nợ khi sao kê</small><b>${c.amount!=null?short(c.amount):'?'}</b></div><div><small>Đã trả từ sao kê</small><b>${short(c.paid)}</b></div></div>
- <p class="hint">Dư nợ lấy từ email quẹt thẻ gần nhất trước ngày sao kê. Hạn trả = ngày sao kê + ${+meta.dueDays||25} ngày (đổi trong tab Gmail).</p>`;
+ <div class="due"><div><small>Ngày sao kê</small><b>${ddmm(c.st)}</b></div><div><small>Hạn trả (ước tính)</small><b>${ddmm(c.due)}</b></div><div><small>Dư nợ sao kê ${c.typed?'(nhập tay)':'(app tính)'}</small><b>${c.amount!=null?short(c.amount):'?'}</b> <button class="lnk" id="stEd" style="font-size:12px;padding:0 2px">Sửa</button></div><div><small>Đã trả từ sao kê</small><b>${short(c.paid)}</b>${c.amount!=null&&!c.done?'<small>Còn phải trả '+short(Math.max(0,c.amount-c.paid))+'</small>':''}</div></div>
+ <div id="stRow" hidden style="display:flex;gap:8px;margin-top:10px"><input class="in" id="stIn" inputmode="numeric" placeholder="Dư nợ trên sao kê PDF" style="flex:1"><button class="btn" id="stOk">Lưu</button></div>
+ <p class="hint">Dư nợ sao kê = dư nợ thẻ app tính được đến ngày sao kê ${ddmm(c.st)}, hoặc số bạn nhập từ sao kê PDF. Đã trả = các lần chuyển trả thẻ từ ngày sao kê, chỉ tính đến khi đủ dư nợ sao kê. Hạn trả = ngày sao kê + ${+meta.dueDays||25} ngày.</p>`;
+ $('#stEd').onclick=()=>{const r=$('#stRow');r.hidden=!r.hidden;r.style.display=r.hidden?'none':'flex';if(!r.hidden){$('#stIn').value=c.typed?nf.format(c.amount):'';$('#stIn').focus()}};
+ $('#stRow').style.display='none';
+ $('#stIn').oninput=e=>{const n=e.target.value.replace(/\D/g,'');e.target.value=n?nf.format(+n):''};
+ $('#stOk').onclick=()=>{const v=$('#stIn').value.replace(/\D/g,'');meta.stmtAmt=meta.stmtAmt||{};if(v)meta.stmtAmt[c.st]=+v;else delete meta.stmtAmt[c.st];store.saveMeta();render();toast(v?'Đã lưu dư nợ sao kê':'Dùng lại dư nợ app tính')};
 }
 
 /* ---------- monthly report ---------- */
