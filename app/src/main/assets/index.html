@@ -1616,8 +1616,8 @@ $('#wipeBtn').onclick=async()=>{if(Date.now()-wipeArm>4000){wipeArm=Date.now();$
  await store.wipe();txns={};meta={lastSync:0,seen:[],q:DEFAULT_Q,auto:true};demo=false;$('#wipeBtn').textContent='Xoá toàn bộ dữ liệu';render();toast('Đã xoá toàn bộ dữ liệu')};
 
 /* ---------- AI assistant (Gemini, the person's own free API key) ---------- */
-const AI_MODELS=['gemini-3.5-flash','gemini-flash-latest','gemini-2.5-flash'];
-let aiHist=[],aiBusy=false,aiModelIx=0;
+const AI_MODELS=['gemini-3.5-flash','gemini-flash-latest','gemini-2.5-flash','gemini-flash-lite-latest','gemini-2.5-flash-lite'];
+let aiHist=[],aiBusy=false;const aiDead=new Set();
 const aiTools=()=>{const CAT_IDS=Object.keys(CAT);return [{functionDeclarations:[
  {name:'add_transaction',description:'Thêm một giao dịch mới. App sẽ hiện thẻ để người dùng bấm xác nhận trước khi lưu.',parameters:{type:'object',properties:{
   type:{type:'string',enum:['expense','income','transfer'],description:'expense = khoản chi, income = khoản thu, transfer = chuyển nội bộ hoặc trả thẻ tín dụng'},
@@ -1659,6 +1659,7 @@ Hướng dẫn sử dụng app (dùng để trả lời câu hỏi cách dùng):
 ${AI_HELP}`}
 const aiEl=()=>$('#aiMsgs');
 function aiFmt(s){return esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^\s*[-*] /gm,'• ').replace(/\n/g,'<br>')}
+function aiStatus(msg){const w=document.querySelector('.ab.typing');if(w)w.innerHTML='<i></i><i></i><i></i><small style="margin-left:6px;color:var(--mute);font-size:12.5px;align-self:center">'+esc(msg)+'</small>'}
 function aiBubble(who,html){const d=document.createElement('div');d.className='ab '+who;d.innerHTML=html;aiEl().appendChild(d);d.scrollIntoView({block:'end',behavior:'smooth'});return d}
 function aiConfirm(title,lines,okLabel,danger){return new Promise(res=>{
  const d=aiBubble('card',`<b>${esc(title)}</b>${lines.map(l=>`<div class="al">${l}</div>`).join('')}<div class="aa"><button class="btn ghost" data-a="0">Huỷ</button><button class="btn${danger?' dred':''}" data-a="1">${esc(okLabel)}</button></div>`);
@@ -1714,23 +1715,37 @@ async function aiRun(fc){const a=fc.args||{};
 // keep thinking short: app commands don't need deep reasoning, and thinking is what made replies slow
 let aiNoThink=false;
 const aiThink=m=>aiNoThink?null:/^gemini-2\.5/.test(m)?{thinkingBudget:0}:{thinkingLevel:'low'};
+// busy = Gemini overloaded / rate-limited / server hiccup: worth retrying or trying another model
+const aiBusyErr=(st,msg)=>st===503||st===500||st===502||st===504||st===429||/high demand|overloaded|unavailable|try again later|resource.?exhausted/i.test(msg);
 async function aiCall(){
  const base={systemInstruction:{parts:[{text:aiSys()}]},contents:aiHist,tools:aiTools()};
- for(;aiModelIx<AI_MODELS.length;aiModelIx++){
-  const m=AI_MODELS[aiModelIx],th=aiThink(m);
-  const body=JSON.stringify(th?Object.assign({generationConfig:{thinkingConfig:th}},base):base);
-  const r=JSON.parse(await nb('gemini',m,body));
-  if(r.status===200)return JSON.parse(r.body);
-  let msg='';try{msg=JSON.parse(r.body).error.message}catch(e){msg=(r.body||'').slice(0,200)}
-  if(r.status===400&&th&&/think/i.test(msg)){aiNoThink=true;aiModelIx--;continue} // model rejects the setting: retry without
-  if(r.status===404||/not found|not supported/i.test(msg))continue;
-  throw Object.assign(new Error(msg),{status:r.status});
+ let last=null;
+ for(let round=0;round<2;round++){
+  for(let ix=0;ix<AI_MODELS.length;ix++){
+   const m=AI_MODELS[ix];if(aiDead.has(m))continue;
+   for(let tryNo=0;tryNo<2;tryNo++){
+    const th=aiThink(m);
+    const body=JSON.stringify(th?Object.assign({generationConfig:{thinkingConfig:th}},base):base);
+    let r;try{r=JSON.parse(await nb('gemini',m,body))}catch(e){if(/network/.test(String(e.message||e))&&tryNo===0){await sleep(1500);continue}throw e}
+    if(r.status===200)return JSON.parse(r.body);
+    let msg='';try{msg=JSON.parse(r.body).error.message}catch(e){msg=(r.body||'').slice(0,200)}
+    if(r.status===400&&th&&/think/i.test(msg)){aiNoThink=true;tryNo--;continue} // model rejects the setting: retry without
+    if(r.status===404||/not found|not supported/i.test(msg)){aiDead.add(m);break}
+    if(aiBusyErr(r.status,msg)){last=Object.assign(new Error(msg),{status:r.status,busy:true});
+     aiStatus('Gemini đang quá tải, đang thử lại'+(ix<AI_MODELS.length-1?' với model khác':'')+'…');
+     if(tryNo===0&&ix===0&&round===0){await sleep(1200);continue}break}
+    throw Object.assign(new Error(msg),{status:r.status});
+   }
+  }
+  if(round===0&&last){aiStatus('Gemini đang quá tải, chờ vài giây rồi thử lại…');await sleep(3000)}
  }
- aiModelIx=0;throw new Error('Không tìm thấy model Gemini dùng được');
+ if(last)throw last;
+ throw new Error('Không tìm thấy model Gemini dùng được');
 }
 function aiErr(e){const m=String(e.message||e);
  if(e.code==='no_native')return 'Trợ lý chỉ chạy trong app Android.';
  if(/no_key/.test(m))return 'Chưa có API key. Dán key ở ô bên dưới.';
+ if(e.busy&&e.status!==429)return 'Máy chủ Gemini của Google đang quá tải, app đã thử lại nhiều lần với các model khác nhưng chưa được. Bạn chờ khoảng 1 phút rồi gửi lại nhé. Hoặc bấm nút + để thêm giao dịch bằng tay.';
  if(e.status===429||/quota|rate/i.test(m))return 'Gemini báo hết lượt miễn phí tạm thời. Chờ một lát (thường 1 phút) rồi thử lại.';
  if(e.status===400&&/api key|API_KEY/i.test(m)||e.status===403)return 'API key không hợp lệ hoặc bị chặn. Kiểm tra lại key ở Google AI Studio.';
  if(/network/.test(m))return 'Không kết nối được tới Gemini. Kiểm tra mạng rồi thử lại.';
@@ -1767,7 +1782,7 @@ function renderAi(){
 }
 $('#aiKeySave').onclick=async()=>{const k=$('#aiKey').value.replace(/\s+/g,'');if(k.length<10){toast('Hãy dán API key vào ô trước');return}
  if(!NB||!NB.setAiKey){toast('Chỉ dùng được trong app Android');return}
- const btn=$('#aiKeySave');btn.disabled=true;$('#aiKeyMsg').style.display='none';btn.textContent='Đang thử…';NB.setAiKey(k);aiModelIx=0;
+ const btn=$('#aiKeySave');btn.disabled=true;$('#aiKeyMsg').style.display='none';btn.textContent='Đang thử…';NB.setAiKey(k);aiDead.clear();
  // check the key with one tiny request so a wrong key is reported right away
  try{const sv=aiHist;aiHist=[{role:'user',parts:[{text:'Trả lời đúng một chữ: OK'}]}];try{await aiCall()}finally{aiHist=sv}
   $('#aiKey').value='';toast('Key dùng được, đã lưu');renderAi()}
