@@ -41,6 +41,8 @@ class Bridge(
         fun consumeStartView(): String
         fun askVoice()
         fun takeVoice(): String
+        fun stopVoice()
+        fun cancelVoice()
     }
 
     companion object {
@@ -371,6 +373,12 @@ class Bridge(
     /** Words heard before the page was ready. */
     @JavascriptInterface
     fun takeVoice(): String = host?.takeVoice() ?: ""
+
+    @JavascriptInterface
+    fun voiceStop() { val h = host ?: return; main.post { h.stopVoice() } }
+
+    @JavascriptInterface
+    fun voiceCancel() { val h = host ?: return; main.post { h.cancelVoice() } }
 
     /** Turns the hourly background Gmail sync on or off. */
     @JavascriptInterface

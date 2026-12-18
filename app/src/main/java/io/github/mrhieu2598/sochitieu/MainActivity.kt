@@ -91,13 +91,55 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private var listener: SpeechListen? = null
+    private val micPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) listenInApp() else dialogVoice()
+    }
+
+    private fun js(code: String) { if (pageReady) web.evaluateJavascript(code, null) }
+
+    /** Listen inside the app (stops on its own after a pause); live text is shown in the assistant tab. */
+    private fun listenInApp() {
+        listener?.cancel()
+        js("window.__voiceLive&&window.__voiceLive('')")
+        val l = SpeechListen(this,
+            onPartial = { t -> js("window.__voiceLive&&window.__voiceLive(${org.json.JSONObject.quote(t)})") },
+            onDone = { t ->
+                listener = null
+                js("window.__voiceLive&&window.__voiceLive(null)")
+                if (!t.isNullOrBlank()) deliverVoice(t)
+            },
+            onFail = { why ->
+                listener = null
+                js("window.__voiceLive&&window.__voiceLive(null)")
+                if (why == "perm") dialogVoice()
+                else js("window.toast&&toast('Không nghe được, thử lại nhé')")
+            })
+        listener = l
+        l.start()
+    }
+
+    private fun stopVoice() { listener?.stop() }
+    private fun cancelVoice() { listener?.cancel(); listener = null; js("window.__voiceLive&&window.__voiceLive(null)") }
+
     private fun askVoice() {
         if (lockView.visibility == View.VISIBLE) { voicePending = true; return }
+        if (SpeechListen.available(this)) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listenInApp()
+            else micPerm.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        dialogVoice()
+    }
+
+    private fun dialogVoice() {
         val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
             putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Nói lệnh, ví dụ: ăn sáng 35 nghìn")
+            putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
         }
         try {
             voiceLauncher.launch(i)
@@ -241,6 +283,8 @@ class MainActivity : FragmentActivity() {
         override fun askVoice() = this@MainActivity.askVoice()
 
         override fun takeVoice(): String = (pendingVoiceText ?: "").also { pendingVoiceText = null }
+        override fun stopVoice() = this@MainActivity.stopVoice()
+        override fun cancelVoice() = this@MainActivity.cancelVoice()
 
         override fun keepAwake(on: Boolean) {
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -302,6 +346,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        cancelVoice()
         stoppedAt = SystemClock.elapsedRealtime()
         super.onStop()
     }

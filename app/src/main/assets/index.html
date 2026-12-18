@@ -381,6 +381,11 @@ details[open] .sumrow::after{transform:rotate(90deg)}
 .rc{display:inline-flex;align-items:center;gap:4px;background:var(--soft);border-radius:99px;padding:4px 4px 4px 11px;font-size:13px;max-width:100%}
 .rc button{border:0;background:none;color:var(--mute);width:24px;height:24px;border-radius:99px;cursor:pointer;font-size:12px}
 .rc button:active{background:var(--line)}
+
+.ab.me.live{display:flex;align-items:center;gap:8px;opacity:.92}
+.vdot{width:9px;height:9px;border-radius:99px;background:#fff;flex:none;animation:vpulse 1s infinite}
+@keyframes vpulse{50%{opacity:.25;transform:scale(.7)}}
+#aiMic.on{background:#ef4444!important;color:#fff!important}
 </style>
 </head>
 <body>
@@ -1862,6 +1867,13 @@ $('#aiKeyDel').onclick=()=>{if(NB&&NB.setAiKey)NB.setAiKey('');aiHist=[];aiEl().
 $('#aiBar').onsubmit=e=>{e.preventDefault();const v=$('#aiIn').value;$('#aiIn').value='';aiSend(v)};
 $('#aiMic').onclick=()=>{if(NB&&NB.voiceAsk)NB.voiceAsk();else toast('Chỉ dùng được trong app Android')};
 /* words from the speech dialog (mic in the chat bar or on a home-screen widget) */
+/* live listening bubble: native calls with '' (started), text (heard so far) or null (finished) */
+let voiceEl=null;
+window.__voiceLive=t=>{
+ if(t==null){if(voiceEl){voiceEl.remove();voiceEl=null}$('#aiMic').classList.remove('on');return}
+ if(view!=='ai')go('ai');$('#aiMic').classList.add('on');
+ if(!voiceEl){voiceEl=aiBubble('me live','');voiceEl.onclick=()=>{if(NB&&NB.voiceStop)NB.voiceStop()}}
+ voiceEl.innerHTML='<span class="vdot"></span>'+(t?esc(t):'<i style="opacity:.75">Đang nghe… nói xong app tự dừng</i>');voiceEl.scrollIntoView({block:'end'})};
 window.__voiceCmd=t=>{t=String(t||'').trim();if(!t)return;if(view!=='ai')go('ai');
  if(!(NB&&NB.hasAiKey&&NB.hasAiKey())){$('#aiIn').value=t;toast('Cần dán API key Gemini trước');return}
  // a confirmation card is waiting: "đồng ý" / "huỷ" answer it

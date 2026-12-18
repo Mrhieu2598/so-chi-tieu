@@ -166,7 +166,41 @@ class QuickVoiceActivity : ComponentActivity() {
         buttons.visibility = if (acts.isEmpty()) View.GONE else View.VISIBLE
     }
 
+    private var listener: SpeechListen? = null
+    private val micPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) listenSelf() else listenDialog()
+    }
+
     private fun listen() {
+        if (SpeechListen.available(this)) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) listenSelf()
+            else micPerm.launch(android.Manifest.permission.RECORD_AUDIO)
+        } else listenDialog()
+    }
+
+    /** Own recognizer: shows the words live and stops by itself after a short pause. */
+    private fun listenSelf() {
+        state("🎤", green, "ĐANG NGHE", "Mời nói…", "Nói xong app tự dừng. Ví dụ: “ăn sáng 35 nghìn chuyển khoản”")
+        actions(Triple("Huỷ", false) { listener?.cancel(); finish() }, Triple("Xong", true) { listener?.stop() })
+        listener?.cancel()
+        val l = SpeechListen(this,
+            onPartial = { t -> big.text = "“$t”" },
+            onDone = { t ->
+                listener = null
+                if (t.isNullOrBlank()) {
+                    state("?", Color.parseColor("#F59E0B"), "CHƯA NGHE RÕ", "Không nghe thấy gì", "Thử nói lại gần micro hơn.")
+                    actions(Triple("Đóng", false) { finish() }, Triple("Nói lại", true) { listen() })
+                } else { heard = t; understand(t) }
+            },
+            onFail = { why -> listener = null; if (why == "perm") listenDialog() else {
+                state("!", Color.parseColor("#EF4444"), "KHÔNG NGHE ĐƯỢC", "Lỗi micro", "Thử lại sau giây lát.")
+                actions(Triple("Đóng", false) { finish() }, Triple("Nói lại", true) { listen() })
+            } })
+        listener = l
+        l.start()
+    }
+
+    private fun listenDialog() {
         state("🎤", green, "SỔ CHI TIÊU", "Đang nghe…", "Ví dụ: “ăn sáng 35 nghìn chuyển khoản”")
         actions()
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -174,6 +208,8 @@ class QuickVoiceActivity : ComponentActivity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Ví dụ: ăn sáng 35 nghìn")
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
         }
         try { speech.launch(i) } catch (_: Exception) {
             state("!", Color.parseColor("#EF4444"), "KHÔNG MỞ ĐƯỢC MICRO", "Thiếu nhận dạng giọng nói", "Cài hoặc cập nhật app Google rồi thử lại.")
@@ -326,6 +362,7 @@ class QuickVoiceActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        listener?.cancel()
         io.shutdownNow()
         super.onDestroy()
     }
