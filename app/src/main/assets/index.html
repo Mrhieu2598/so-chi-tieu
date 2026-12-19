@@ -1304,8 +1304,9 @@ function renderLoanCard(){
   ${act.length?`<div class="due"><div><small>Đang cho vay</small><b>${mk('bal',short(sum(lend,'p')))}</b>${sum(lend,'dueInt')?`<small>Lãi chưa thu ${mk('bal',short(sum(lend,'dueInt')))}</small>`:''}</div>
   ${bor.length?'':'<!--'}<div><small>Đang nợ</small><b class="neg">${mk('bal',short(sum(bor,'p')))}</b>${sum(bor,'dueInt')?`<small>Lãi chưa trả ${mk('bal',short(sum(bor,'dueInt')))}</small>`:''}</div>${bor.length?'':'-->'}</div>
   ${act.some(x=>x[1].overdue)?`<p class="hint" style="color:var(--red)">⚠ ${act.filter(x=>x[1].overdue).length} khoản đã quá hạn</p>`:''}`:'<p class="hint" style="margin-top:4px">Ghi lại tiền cho người khác vay (hoặc mình vay), app tự tính lãi theo ngày.</p>'}
+  ${askBig()}
   <div class="acts" style="margin-top:10px"><button class="btn ghost" id="loanOpen">${act.length?'Xem báo cáo cho vay':'Thêm khoản vay'}</button></div>`;
- $('#loanOpen').onclick=()=>{go('loan');if(!act.length)loanForm()};
+ $('#loanOpen').onclick=()=>{go('loan');if(!act.length)loanForm()};bindBig(el);
 }
 /* loans from existing transactions: pick a transfer as the loan, link repayments/interest, and suggest matches by the person's name */
 const LOAN_CATS=new Set(['cv','tg','lc','nv','tv','lv']);
@@ -1321,6 +1322,13 @@ function loanCands(dir,want,who){
   .map(t=>[t,(who&&nameHit(t,who)?10:0)+(LOAN_KW.test(plain([t.name,t.note].join(' ')))?5:0)+(['ck','nb','kh','nt','tk','cv','tg','lc','nv','tv','lv'].includes(t.cat)?1:0)])
   .sort((a,b)=>b[1]-a[1]||b[0].ts-a[0].ts).slice(0,60);
 }
+/* big transfers to a person ("chuyen tien", no loan word) may be loans: ask once, one tap makes it a loan */
+function bigCands(){return live().filter(t=>t.cat==='ck'&&t.type==='expense'&&!t.loan&&!t.noLoan&&!t.notLoan&&!t.cancelled&&t.amount>=2e6&&t.acc!=='Thẻ HSBC'&&t.ts>Date.now()-90*DAY).sort((a,b)=>b.ts-a.ts).slice(0,3)}
+function askBig(){const L=bigCands();if(!L.length)return '';
+ return `<div class="lsug"><small>Khoản chuyển lớn, có phải cho vay không?</small>${L.map(t=>`<div><span>${ddmm(t.ts)} · ${esc(shorten(partyOf(t)||t.name||''))} · <b>${mk('bal',short(t.amount))}</b></span><button class="lnk" data-big="${esc(t.id)}" data-y="1">Cho vay</button><button class="lnk" data-big="${esc(t.id)}">Không</button></div>`).join('')}</div>`}
+function bindBig(el){for(const b of el.querySelectorAll('[data-big]'))b.onclick=e=>{e.stopPropagation();const t=txns[b.dataset.big];if(!t)return;
+ if(b.dataset.y){const n=Object.assign({},t,{cat:'cv',type:'transfer',excluded:false,review:false});if(t.source==='mail'||t.source==='notif'){n.edited=true;if(!n.orig)n.orig={amount:t.amount,type:t.type,cat:t.cat,ts:t.ts}}txns[t.id]=n;store.put(n)}
+ else{t.notLoan=true;store.put(t)}render()}}
 /* any transaction in a loan category joins a loan by itself: money out/in for a new person opens a loan (interest 0, edit later) */
 function autoLoans(){
  if(demo)return 0;let n=0,made=0;
@@ -1362,6 +1370,7 @@ function renderLoans(){
   <div><small>Lãi phát sinh chưa thu</small><b>${vnd(sum('lend','dueInt'))}</b></div><div><small>Lãi mỗi ngày</small><b>${vnd(sum('lend','daily'))}</b></div></div>
   ${act.some(x=>x[0].dir==='borrow')?`<div class="due" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)"><div><small>Gốc đang nợ</small><b class="neg">${vnd(sum('borrow','p'))}</b></div><div><small>Lãi chưa trả</small><b class="neg">${vnd(sum('borrow','dueInt'))}</b></div></div>`:''}
   <div class="acts" style="margin-top:12px"><button class="btn" id="loanAdd">+ Thêm khoản vay</button></div>
+  ${askBig()}
   ${(()=>{const sg=loanCands('lend','out','').filter(([t,sc])=>sc>=5).slice(0,4);if(!sg.length)return '';
    return `<div class="lsug"><small>Giao dịch có chữ "cho vay / mượn", có phải khoản cho vay?</small>${sg.map(([t])=>`<div><span>${ddmm(t.ts)} · ${esc(shorten(t.name||''))} · <b>${short(t.amount)}</b></span><button class="lnk" data-mk="${esc(t.id)}">Tạo khoản vay</button></div>`).join('')}</div>`})()}</div>
   ${rows.map(([l,c])=>{const open=loanSel===l.id;const st=l.closed?'<span class="st ok">Đã tất toán</span>':c.overdue?`<span class="st bad">Quá hạn ${-c.daysLeft} ngày</span>`:c.daysLeft!=null?`<span class="st ${c.daysLeft<=7?'warn':''}">Còn ${c.daysLeft} ngày</span>`:'';
@@ -1376,7 +1385,7 @@ function renderLoans(){
     <div class="acts" style="margin-top:8px"><button class="btn ghost" id="lpPick">Lấy từ giao dịch có sẵn</button><button class="btn" id="lpSave">Ghi mới</button></div>
     ${c.txns.length?`<div class="lhist">${c.txns.slice().reverse().map(t=>`<div><span>${ddmm(t.ts)} · ${esc((t.name||'').split(' · ')[0])}</span><b>${nf.format(t.amount)}</b></div>`).join('')}</div>`:''}
     <div class="acts" style="margin-top:6px"><button class="btn ghost" id="lpEdit">Sửa thông tin</button><button class="btn ghost" id="lpClose">${l.closed?'Mở lại':'Tất toán'}</button></div></div>`:`<button class="lnk lmore">Ghi thu/trả · chi tiết ›</button>`}</div>`}).join('')}`;
- $('#loanAdd').onclick=()=>loanForm();
+ $('#loanAdd').onclick=()=>loanForm();bindBig(el);
  for(const b of el.querySelectorAll('[data-mk]'))b.onclick=()=>{const t=txns[b.dataset.mk];loanForm(null,t)};
  if(!loanSel)for(const b of el.querySelectorAll('[data-sug]'))b.onclick=()=>{const d=b.closest('.sec.loan');const l=L.find(x=>x.id===d.dataset.id);const t=txns[b.dataset.sug];if(!l||!t)return;linkTx(t,l,b.dataset.k);render();toast('Đã ghi '+nf.format(t.amount)+' ₫ là '+(b.dataset.k==='int'?'tiền lãi':'tiền gốc'))};
  for(const d of el.querySelectorAll('.sec.loan')){const id=d.dataset.id;const m=d.querySelector('.lmore');if(m)m.onclick=()=>{loanSel=id;renderLoans()};d.querySelector('.lh').onclick=()=>{loanSel=loanSel===id?null:id;renderLoans()}}
