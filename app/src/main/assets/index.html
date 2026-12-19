@@ -584,7 +584,7 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
   <div class="card list flist">
     <label class="li"><span>Tên</span><input class="in sm" id="fName" placeholder="Cơm trưa, Grab…" autocomplete="off"></label>
     <label class="li" id="fRefRow" hidden><span>Hoàn cho mục<small>Trừ vào chi tiêu của mục đó</small></span><select class="in sm" id="fRef"></select></label>
-    <label class="li" id="fLoanRow" hidden><span>Khoản vay<small>Gắn vào báo cáo cho vay</small></span><select class="in sm" id="fLoan"></select></label>
+    <label class="li" id="fLoanRow" hidden><span>Khoản vay<small>Tự tạo / tự gắn theo tên người</small></span><select class="in sm" id="fLoan"></select></label>
     <label class="li"><span>Tài khoản</span><select class="in sm" id="fAcc"></select></label>
     <label class="li"><span>Thời gian</span><input class="in sm" id="fDate" type="datetime-local"></label>
     <label class="li"><span>Ghi chú</span><input class="in sm" id="fNote" placeholder="Không bắt buộc" autocomplete="off"></label>
@@ -1037,7 +1037,7 @@ function sums(d){let e=0,i=0;for(const t of live())if(counts(t)&&inMonth(t,d)){i
 
 /* ---------- render ---------- */
 function render(){
- syncCats();
+ syncCats();try{autoLoans()}catch(e){console.warn('loans',e)}
  $('#mlbl').textContent='Tháng '+(cur.getMonth()+1)+'/'+cur.getFullYear();
  $('#mpick').style.visibility=view==='mail'||view==='ai'||view==='loan'?'hidden':'visible';
  $('#ttl').textContent={home:'Tổng quan',list:'Giao dịch',mail:'Cài đặt',report:'Báo cáo tháng',ai:'Trợ lý'}[view];
@@ -1321,6 +1321,23 @@ function loanCands(dir,want,who){
   .map(t=>[t,(who&&nameHit(t,who)?10:0)+(LOAN_KW.test(plain([t.name,t.note].join(' ')))?5:0)+(['ck','nb','kh','nt','tk','cv','tg','lc','nv','tv','lv'].includes(t.cat)?1:0)])
   .sort((a,b)=>b[1]-a[1]||b[0].ts-a[0].ts).slice(0,60);
 }
+/* any transaction in a loan category joins a loan by itself: money out/in for a new person opens a loan (interest 0, edit later) */
+function autoLoans(){
+ if(demo)return 0;let n=0,made=0;
+ const L=live().filter(t=>LOAN_CATS.has(t.cat)&&!t.loan&&!t.noLoan&&!t.cancelled&&t.amount).sort((a,b)=>a.ts-b.ts);
+ for(const t of L){const dir=['cv','tg','lc'].includes(t.cat)?'lend':'borrow';
+  const who=titleCase((partyOf(t)||t.name||'Không tên').toLowerCase()).trim()||'Không tên';
+  const same=loans().filter(l=>l.dir===dir&&(plain(l.who)===plain(who)||nameHit(t,l.who)));
+  const isOut=t.cat==='cv'||t.cat==='nv';
+  let l=same.find(x=>!x.closed)||(isOut?null:same.sort((a,b)=>(b.created||0)-(a.created||0))[0]);
+  if(!l){l={id:'loan_'+t.ts.toString(36)+Math.random().toString(36).slice(2,5),dir,who,rate:0,unit:'m',due:null,note:'Tự tạo từ giao dịch',start:t.ts,created:Date.now(),auto:true};meta.loans=[...(meta.loans||[]),l];made++}
+  else if(l.closed&&!isOut)l.closed=false;
+  t.loan=l.id;if(t.cat==='tg'||t.cat==='nv')t.excluded=false;store.put(t);n++;
+  const c=loanCalc(l);if(!isOut&&c.p<=0&&c.dueInt<=0&&c.lent>0)l.closed=true;
+ }
+ if(n)store.saveMeta();if(made&&!location.hash.startsWith('#bg'))setTimeout(()=>toast('Đã tự tạo '+made+' khoản vay mới (lãi 0%, sửa trong Báo cáo cho vay)'),600);
+ return n;
+}
 let pickCb=null;
 function loanPick(title,cands,cb){pickCb=cb;$('#lpkTitle').textContent=title;const q=$('#lpkQ');q.value='';
  const draw=()=>{const s=plain(q.value);const L=cands.filter(([t])=>!s||plain([t.name,t.note,t.amount].join(' ')).includes(s.replace(/[.,]/g,'')));
@@ -1429,8 +1446,8 @@ function drawCats(){syncCats();
 function loanRow(){const on=LOAN_CATS.has(fCat);$('#fLoanRow').hidden=!on;if(!on)return;
  const dir=['cv','tg','lc'].includes(fCat)?'lend':'borrow';const sel=$('#fLoan'),v=sel.value||(editing&&editing.loan)||'';
  const L=loans().filter(l=>l.dir===dir&&(!l.closed||l.id===v));
- sel.innerHTML='<option value="">Không gắn</option>'+L.map(l=>`<option value="${esc(l.id)}">${esc(l.who)}${l.closed?' (đã tất toán)':''}</option>`).join('')+'<option value="__new">+ Khoản mới với người này</option>';
- sel.value=L.some(l=>l.id===v)?v:'';if(!sel.value&&!editing?.loan){const nm=$('#fName').value;const m=L.find(l=>nameHit({name:nm},l.who));if(m)sel.value=m.id}}
+ sel.innerHTML='<option value="">Tự động theo tên người</option><option value="__none">Không gắn khoản vay</option>'+L.map(l=>`<option value="${esc(l.id)}">${esc(l.who)}${l.closed?' (đã tất toán)':''}</option>`).join('')+'<option value="__new">+ Khoản mới với người này</option>';
+ sel.value=L.some(l=>l.id===v)||v==='__none'?v:(editing&&editing.noLoan?'__none':'')}
 function refRow(){loanRow();const on=fType==='income'&&fCat==='ho';$('#fRefRow').hidden=!on;if(!on)return;
  const sel=$('#fRef'),v=sel.value;sel.innerHTML='<option value="">Không (tính là thu nhập)</option>'+CATS.expense.map(c=>`<option value="${esc(c[0])}">${esc(c[1])}</option>`).join('');sel.value=v}
 /* refunds from email: tie them to the category of the earlier spend at the same place */
@@ -1465,7 +1482,14 @@ function smartCat(q){
  return {cat,conf,why};
 }
 function smartFill(t){
- linkRefund(t);if(t.ruled||t.edited)return;
+ linkRefund(t);
+ // bank transfers whose description says it is a loan / repayment / interest
+ {const d=plain([t.note,t.merchant,t.name].join(' '));
+  if(!t.edited&&!t.ruled){
+   if(t.type!=='income'&&/\b(cho vay|cho muon|chuyen tien vay)\b/.test(d)){t.type='transfer';t.cat='cv';return}
+   if(t.type==='income'&&/\b(tra lai|tien lai|lai vay|lai thang)\b/.test(d)){t.cat='lc';return}
+   if(t.type==='income'&&/\b(tra no|tra tien vay|tra tien muon|hoan tien vay|tra goc)\b/.test(d)){t.cat='tg';return}
+  }}if(t.ruled||t.edited)return;
  const fb=t.type==='expense'?(t.cat==='kh'||(t.kind==='notif'&&t.cat==='ck')):t.type==='income'?(t.cat==='tk'||t.cat==='nt'&&t.kind==='notif'):false;
  if(!fb)return;const s=smartCat(t);if(s&&s.conf>=.6&&CAT[s.cat]&&CAT[s.cat].type===t.type){t.cat=s.cat;t.smart=true}
 }
@@ -1538,7 +1562,7 @@ $('#fSave').onclick=()=>{
  if(LOAN_CATS.has(fCat)){let lv=$('#fLoan').value;
   if(lv==='__new'){const dir=['cv','tg','lc'].includes(fCat)?'lend':'borrow';const who=titleCase((partyOf({name:base.name})||base.name||'Không tên').toLowerCase());
    const n={id:'loan_'+Date.now().toString(36),dir,who,rate:0,unit:'m',due:null,note:'',start:ts,created:Date.now()};meta.loans=[...(meta.loans||[]),n];store.saveMeta();lv=n.id}
-  base.loan=lv||null;if(fCat==='tg'||fCat==='nv')base.excluded=false}else if(editing&&editing.loan)base.loan=null;
+  base.noLoan=lv==='__none';base.loan=lv&&lv!=='__none'?lv:null;if(fCat==='tg'||fCat==='nv')base.excluded=false}else if(editing&&editing.loan)base.loan=null;
  let t;
  if(editing&&!editing.id.startsWith('demo')){t=Object.assign({},editing,base);if(t.source==='mail'){t.edited=true;if(!t.orig)t.orig={amount:editing.amount,type:editing.type,cat:editing.cat,ts:editing.ts};t.review=false}}
  else{leaveDemo();t=Object.assign({id:'m_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),source:'manual',kind:'manual',created:Date.now()},base)}
