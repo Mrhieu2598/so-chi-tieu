@@ -399,6 +399,11 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
 .lhist{margin-top:10px;font-size:13.5px}.lhist div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line)}.lhist span{color:var(--mute)}
 .due b.pos{color:var(--inc)}
 #loanBox .due small+small{margin-top:2px}
+
+.lsug{margin-top:10px;background:color-mix(in srgb,var(--pri2) 8%,transparent);border-radius:14px;padding:10px 12px;font-size:13.5px}
+.lsug small{display:block;color:var(--pri2);font-weight:600;margin-bottom:4px}
+.lsug div{display:flex;align-items:center;gap:10px;padding:4px 0}.lsug div span{flex:1}.lsug .lnk{padding:2px 4px}
+#lpkList .row{cursor:pointer}
 </style>
 </head>
 <body>
@@ -579,6 +584,7 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
   <div class="card list flist">
     <label class="li"><span>Tên</span><input class="in sm" id="fName" placeholder="Cơm trưa, Grab…" autocomplete="off"></label>
     <label class="li" id="fRefRow" hidden><span>Hoàn cho mục<small>Trừ vào chi tiêu của mục đó</small></span><select class="in sm" id="fRef"></select></label>
+    <label class="li" id="fLoanRow" hidden><span>Khoản vay<small>Gắn vào báo cáo cho vay</small></span><select class="in sm" id="fLoan"></select></label>
     <label class="li"><span>Tài khoản</span><select class="in sm" id="fAcc"></select></label>
     <label class="li"><span>Thời gian</span><input class="in sm" id="fDate" type="datetime-local"></label>
     <label class="li"><span>Ghi chú</span><input class="in sm" id="fNote" placeholder="Không bắt buộc" autocomplete="off"></label>
@@ -595,6 +601,8 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
   <div class="card list flist">
     <label class="li"><span>Tên người</span><input class="in sm" id="lfWho" placeholder="Tên" autocomplete="off"></label>
     <div id="lfMoney">
+    <button class="lnk" type="button" id="lfPick" style="display:block;padding:12px 0;border-bottom:1px solid var(--line);width:100%;text-align:left">↳ Lấy từ giao dịch có sẵn (chuyển khoản, chi…)</button>
+    <div class="hint" id="lfFrom" hidden style="margin:8px 0"></div>
     <label class="li"><span>Số tiền gốc</span><input class="in sm" id="lfAmt" inputmode="numeric" placeholder="0 ₫" autocomplete="off"></label>
     <label class="li"><span id="lfAccL">Từ tài khoản</span><select class="in sm" id="lfAcc"></select></label>
     <label class="li"><span id="lfStartL">Ngày cho vay</span><input class="in sm" id="lfStart" type="date"></label>
@@ -605,6 +613,12 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
   </div>
   <button class="lnk" id="lfDel" hidden style="margin:12px 4px 0;color:var(--red)">Xoá khoản vay</button>
   <div class="fbar"><button class="btn ghost" type="button" id="lfCancel" style="flex:none;min-height:52px;border-radius:16px">Huỷ</button><button class="btn savb" type="button" id="lfSave">Lưu</button></div>
+</div></div>
+<div class="sheet" id="loanPickS" role="dialog" aria-modal="true" aria-labelledby="lpkTitle" style="z-index:12"><div class="pane fx">
+  <div class="grab" aria-hidden="true"></div>
+  <div class="fhead"><button class="ib fclose" id="lpkClose" aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h3 id="lpkTitle">Chọn giao dịch</h3><span></span></div>
+  <input class="in" id="lpkQ" placeholder="Tìm tên, nội dung, số tiền" autocomplete="off" style="margin-bottom:10px">
+  <div class="list-card" id="lpkList" style="margin:0 0 16px"></div>
 </div></div>
 <div class="toast" id="toast"><span id="tmsg"></span><button id="tundo">Hoàn tác</button></div>
 
@@ -1293,6 +1307,33 @@ function renderLoanCard(){
   <div class="acts" style="margin-top:10px"><button class="btn ghost" id="loanOpen">${act.length?'Xem báo cáo cho vay':'Thêm khoản vay'}</button></div>`;
  $('#loanOpen').onclick=()=>{go('loan');if(!act.length)loanForm()};
 }
+/* loans from existing transactions: pick a transfer as the loan, link repayments/interest, and suggest matches by the person's name */
+const LOAN_CATS=new Set(['cv','tg','lc','nv','tv','lv']);
+const partyOf=t=>String(t.name||'').replace(/^(Chuyển tiền|QR Pay|Nhận tiền|Chi|Cho vay|Thu hồi gốc|Lãi cho vay|Nhận tiền vay|Trả gốc vay|Trả lãi vay)\s*(·\s*)?/i,'').replace(/\s*·.*$/,'').trim();
+const LOAN_KW=/(cho vay|cho muon|vay|muon tien|tra no|tra tien vay|tien lai|lai thang|tra lai|hoan tien vay|no )/;
+function nameHit(t,who){const w=plain(who).trim();if(w.length<3)return false;const hay=plain([t.name,t.note,t.merchant].join(' '));
+ if(hay.includes(w))return true;const parts=w.split(/\s+/).filter(x=>x.length>=2);return parts.length>=2&&parts.slice(-2).every(x=>hay.includes(x))}
+// candidates: money out (to lend) or money in (repayments), recent first; keyword / name matches first
+function loanCands(dir,want,who){
+ const outT=t=>t.type==='expense'||t.type==='transfer';const inT=t=>t.type==='income';
+ const isOut=(dir==='lend')===(want==='out');
+ return live().filter(t=>!t.loan&&!t.cancelled&&t.amount&&(isOut?outT(t):inT(t))&&t.acc!=='Thẻ HSBC'&&t.cat!=='tt'&&t.ts>Date.now()-400*DAY)
+  .map(t=>[t,(who&&nameHit(t,who)?10:0)+(LOAN_KW.test(plain([t.name,t.note].join(' ')))?5:0)+(['ck','nb','kh','nt','tk','cv','tg','lc','nv','tv','lv'].includes(t.cat)?1:0)])
+  .sort((a,b)=>b[1]-a[1]||b[0].ts-a[0].ts).slice(0,60);
+}
+let pickCb=null;
+function loanPick(title,cands,cb){pickCb=cb;$('#lpkTitle').textContent=title;const q=$('#lpkQ');q.value='';
+ const draw=()=>{const s=plain(q.value);const L=cands.filter(([t])=>!s||plain([t.name,t.note,t.amount].join(' ')).includes(s.replace(/[.,]/g,'')));
+  $('#lpkList').innerHTML=L.length?L.map(([t,sc])=>`<button class="row" data-id="${esc(t.id)}"><span class="av" style="background:${ccol(t.cat)}22;color:${ccol(t.cat)}">${esc((CAT[t.cat]||{ab:'…'}).ab)}</span><span><div class="t">${esc(t.name||'')}${sc>=5?'<span class="tag">Gợi ý</span>':''}</div><div class="s">${ddmm(t.ts)}/${new Date(t.ts).getFullYear()} · ${esc(t.acc||'')}${t.note?' · '+esc(shorten(t.note)):''}</div></span><span class="amt">${nf.format(t.amount)}</span></button>`).join(''):'<p class="hint" style="padding:16px">Không có giao dịch phù hợp.</p>';
+  for(const r of document.querySelectorAll('#lpkList .row'))r.onclick=()=>{$('#loanPickS').classList.remove('on');const t=txns[r.dataset.id];if(t&&pickCb)pickCb(t)}};
+ q.oninput=draw;draw();$('#loanPickS').classList.add('on')}
+$('#loanPickS').onclick=e=>{if(e.target.id==='loanPickS')$('#loanPickS').classList.remove('on')};
+$('#lpkClose').onclick=()=>$('#loanPickS').classList.remove('on');
+// turn an existing transaction into a loan movement (keeps amount, date, account)
+function linkTx(t,l,kind){const C=LOAN_CAT[l.dir];const cat=C[kind];
+ const type=kind==='out'?(l.dir==='lend'?'transfer':'income'):kind==='back'?(l.dir==='lend'?'income':'transfer'):(l.dir==='lend'?'income':'expense');
+ const n=Object.assign({},t,{loan:l.id,cat,type,excluded:false,review:false});if(t.source==='mail'||t.source==='notif'){n.edited=true;if(!n.orig)n.orig={amount:t.amount,type:t.type,cat:t.cat,ts:t.ts}}
+ txns[t.id]=n;store.put(n);return n}
 let loanSel=null;
 function renderLoans(){
  const el=$('#loanBody');const L=loans();const now=Date.now();
@@ -1303,18 +1344,24 @@ function renderLoans(){
   <div class="due"><div><small>Gốc đang cho vay</small><b>${vnd(sum('lend','p'))}</b></div><div><small>Lãi đã thu</small><b class="pos">${vnd(sum('lend','paidInt'))}</b></div>
   <div><small>Lãi phát sinh chưa thu</small><b>${vnd(sum('lend','dueInt'))}</b></div><div><small>Lãi mỗi ngày</small><b>${vnd(sum('lend','daily'))}</b></div></div>
   ${act.some(x=>x[0].dir==='borrow')?`<div class="due" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)"><div><small>Gốc đang nợ</small><b class="neg">${vnd(sum('borrow','p'))}</b></div><div><small>Lãi chưa trả</small><b class="neg">${vnd(sum('borrow','dueInt'))}</b></div></div>`:''}
-  <div class="acts" style="margin-top:12px"><button class="btn" id="loanAdd">+ Thêm khoản vay</button></div></div>
+  <div class="acts" style="margin-top:12px"><button class="btn" id="loanAdd">+ Thêm khoản vay</button></div>
+  ${(()=>{const sg=loanCands('lend','out','').filter(([t,sc])=>sc>=5).slice(0,4);if(!sg.length)return '';
+   return `<div class="lsug"><small>Giao dịch có chữ "cho vay / mượn", có phải khoản cho vay?</small>${sg.map(([t])=>`<div><span>${ddmm(t.ts)} · ${esc(shorten(t.name||''))} · <b>${short(t.amount)}</b></span><button class="lnk" data-mk="${esc(t.id)}">Tạo khoản vay</button></div>`).join('')}</div>`})()}</div>
   ${rows.map(([l,c])=>{const open=loanSel===l.id;const st=l.closed?'<span class="st ok">Đã tất toán</span>':c.overdue?`<span class="st bad">Quá hạn ${-c.daysLeft} ngày</span>`:c.daysLeft!=null?`<span class="st ${c.daysLeft<=7?'warn':''}">Còn ${c.daysLeft} ngày</span>`:'';
    return `<div class="sec loan${l.closed?' closed':''}" data-id="${esc(l.id)}"><div class="lh"><i class="${l.dir}">${l.dir==='lend'?'↗':'↙'}</i><span><b>${esc(l.who)}</b><small>${l.dir==='lend'?'Cho vay':'Đi vay'} · ${rl(l)} · từ ${ddmm(c.start)}${l.due?' · hạn '+ddmm(l.due):''}</small></span>${st}</div>
    <div class="due"><div><small>Gốc còn lại</small><b>${vnd(c.p)}</b><small>đã ${l.dir==='lend'?'cho vay':'vay'} ${short(c.lent)}${c.back?', đã '+(l.dir==='lend'?'thu':'trả')+' '+short(c.back):''}</small></div>
    <div><small>Lãi ${l.dir==='lend'?'chưa thu':'chưa trả'}</small><b class="${l.dir==='lend'?'':'neg'}">${vnd(c.dueInt)}</b><small>tổng lãi ${short(c.acc)}, đã ${l.dir==='lend'?'thu':'trả'} ${short(c.paidInt)}${c.p?' · '+short(c.daily)+'/ngày':''}</small></div></div>
+   ${(()=>{if(l.closed)return '';const sg=loanCands(l.dir,'in',l.who).filter(([t,sc])=>sc>=10&&t.ts>=c.start).slice(0,3);if(!sg.length)return '';
+     return `<div class="lsug"><small>${l.dir==='lend'?'Có tiền nhận từ':'Có tiền chuyển cho'} ${esc(l.who)} chưa ghi vào khoản này</small>${sg.map(([t])=>`<div><span>${ddmm(t.ts)} · <b>${nf.format(t.amount)}</b></span><button class="lnk" data-sug="${esc(t.id)}" data-k="int">Là lãi</button><button class="lnk" data-sug="${esc(t.id)}" data-k="back">Là gốc</button></div>`).join('')}</div>`})()}
    ${open?`<div class="lpay"><div class="seg ftype2" id="lpKind"><button data-k="int" aria-pressed="true">${l.dir==='lend'?'Thu lãi':'Trả lãi'}</button><button data-k="back" aria-pressed="false">${l.dir==='lend'?'Thu gốc':'Trả gốc'}</button><button data-k="out" aria-pressed="false">${l.dir==='lend'?'Cho vay thêm':'Vay thêm'}</button></div>
     <div class="two-col" style="margin-top:8px"><input class="in" id="lpAmt" inputmode="numeric" placeholder="Số tiền" value="${c.dueInt?nf.format(c.dueInt):''}"><select class="in" id="lpAcc">${ACCS.map(a=>`<option>${esc(a)}</option>`).join('')}</select></div>
     <input class="in" id="lpDate" type="date" style="margin-top:8px" value="${dayKey(new Date())}">
-    <div class="acts" style="margin-top:8px"><button class="btn" id="lpSave">Ghi</button></div>
+    <div class="acts" style="margin-top:8px"><button class="btn ghost" id="lpPick">Lấy từ giao dịch có sẵn</button><button class="btn" id="lpSave">Ghi mới</button></div>
     ${c.txns.length?`<div class="lhist">${c.txns.slice().reverse().map(t=>`<div><span>${ddmm(t.ts)} · ${esc((t.name||'').split(' · ')[0])}</span><b>${nf.format(t.amount)}</b></div>`).join('')}</div>`:''}
     <div class="acts" style="margin-top:6px"><button class="btn ghost" id="lpEdit">Sửa thông tin</button><button class="btn ghost" id="lpClose">${l.closed?'Mở lại':'Tất toán'}</button></div></div>`:`<button class="lnk lmore">Ghi thu/trả · chi tiết ›</button>`}</div>`}).join('')}`;
  $('#loanAdd').onclick=()=>loanForm();
+ for(const b of el.querySelectorAll('[data-mk]'))b.onclick=()=>{const t=txns[b.dataset.mk];loanForm(null,t)};
+ if(!loanSel)for(const b of el.querySelectorAll('[data-sug]'))b.onclick=()=>{const d=b.closest('.sec.loan');const l=L.find(x=>x.id===d.dataset.id);const t=txns[b.dataset.sug];if(!l||!t)return;linkTx(t,l,b.dataset.k);render();toast('Đã ghi '+nf.format(t.amount)+' ₫ là '+(b.dataset.k==='int'?'tiền lãi':'tiền gốc'))};
  for(const d of el.querySelectorAll('.sec.loan')){const id=d.dataset.id;const m=d.querySelector('.lmore');if(m)m.onclick=()=>{loanSel=id;renderLoans()};d.querySelector('.lh').onclick=()=>{loanSel=loanSel===id?null:id;renderLoans()}}
  if(loanSel){const l=L.find(x=>x.id===loanSel);if(!l)return;let kind='int';
   const prev=loanCalc(l);
@@ -1326,18 +1373,29 @@ function renderLoans(){
    const d=new Date($('#lpDate').value);const ts=isNaN(d)?Date.now():(dayKey(d)===dayKey(new Date())?Date.now():d.setHours(12,0,0,0));
    loanTx(l,kind,a,ts,$('#lpAcc').value);const c=loanCalc(l);if(c.p<=0&&c.dueInt<=0&&kind!=='out'){l.closed=true;store.saveMeta()}render();toast('Đã ghi '+nf.format(a)+' ₫'+(l.closed?' · khoản này đã tất toán':''))};
   $('#lpEdit').onclick=()=>loanForm(l);
+  $('#lpPick').onclick=()=>loanPick({int:l.dir==='lend'?'Chọn khoản lãi đã nhận':'Chọn khoản lãi đã trả',back:l.dir==='lend'?'Chọn khoản gốc đã nhận':'Chọn khoản gốc đã trả',out:'Chọn khoản tiền thêm'}[kind],loanCands(l.dir,kind==='out'?'out':'in',l.who),t=>{
+   linkTx(t,l,kind);const c=loanCalc(l);if(c.p<=0&&c.dueInt<=0&&kind!=='out'){l.closed=true;store.saveMeta()}render();toast('Đã gắn '+nf.format(t.amount)+' ₫ vào khoản của '+l.who)});
+  for(const b of el.querySelectorAll('[data-sug]'))b.onclick=()=>{const t=txns[b.dataset.sug];if(!t)return;linkTx(t,l,b.dataset.k);const c=loanCalc(l);if(c.p<=0&&c.dueInt<=0){l.closed=true;store.saveMeta()}render();toast('Đã ghi '+nf.format(t.amount)+' ₫ là '+(b.dataset.k==='int'?'tiền lãi':'tiền gốc'))};
   $('#lpClose').onclick=()=>{l.closed=!l.closed;store.saveMeta();render();toast(l.closed?'Đã tất toán':'Đã mở lại')};
  }
 }
 /* add / edit form, reusing the sheet look in its own small dialog */
-function loanForm(l){
+function loanForm(l,seed){
  const ed=!!l;const d=$('#loanSheet');d.classList.add('on');
  const pre=l||{dir:'lend',unit:'m',rate:'',who:'',note:''};
  $('#lfTitle').textContent=ed?'Sửa khoản vay':'Thêm khoản vay';
  for(const b of document.querySelectorAll('#lfDir button'))b.setAttribute('aria-pressed',b.dataset.d===pre.dir);
  $('#lfWho').value=pre.who||'';$('#lfRate').value=pre.rate!==''&&pre.rate!=null?String(pre.rate).replace('.',','):'';$('#lfUnit').value=pre.unit||'m';
  $('#lfDue').value=pre.due?dayKey(new Date(pre.due)):'';$('#lfNote').value=pre.note||'';
- $('#lfMoney').hidden=ed;$('#lfAmt').value='';$('#lfStart').value=dayKey(new Date());$('#lfDel').hidden=!ed;
+ $('#lfMoney').hidden=ed;$('#lfAmt').value='';let fromTx=null;$('#lfFrom').hidden=true;$('#lfAmt').disabled=false;
+ $('#lfPick').onclick=()=>loanPick(dir==='lend'?'Chọn khoản tiền đã cho vay':'Chọn khoản tiền đã vay',loanCands(dir,'out',$('#lfWho').value),t=>{
+  fromTx=t;$('#lfAmt').value=nf.format(t.amount);$('#lfAmt').disabled=true;$('#lfStart').value=dayKey(new Date(t.ts));if(ACCS.includes(t.acc))$('#lfAcc').value=t.acc;
+  if(!$('#lfWho').value.trim())$('#lfWho').value=titleCase(partyOf(t).toLowerCase());
+  const f=$('#lfFrom');f.hidden=false;f.innerHTML='Dùng giao dịch <b>'+esc(t.name||'')+'</b> ngày '+ddmm(t.ts)+' ('+nf.format(t.amount)+' ₫), không tạo giao dịch mới. <button class="lnk" type="button" id="lfUnpick" style="padding:0">Bỏ chọn</button>';
+  $('#lfUnpick').onclick=()=>{fromTx=null;f.hidden=true;$('#lfAmt').disabled=false;$('#lfAmt').value=''}});
+ const usePick=t=>{fromTx=t;$('#lfAmt').value=nf.format(t.amount);$('#lfAmt').disabled=true;$('#lfStart').value=dayKey(new Date(t.ts));if(ACCS.includes(t.acc))$('#lfAcc').value=t.acc;
+  if(!$('#lfWho').value.trim())$('#lfWho').value=titleCase(partyOf(t).toLowerCase());const f=$('#lfFrom');f.hidden=false;f.innerHTML='Dùng giao dịch <b>'+esc(t.name||'')+'</b> ngày '+ddmm(t.ts)+' ('+nf.format(t.amount)+' ₫), không tạo giao dịch mới.'};
+ if(seed)usePick(seed);$('#lfStart').value=dayKey(new Date());$('#lfDel').hidden=!ed;
  let dir=pre.dir;const lbl=()=>{$('#lfAccL').textContent=dir==='lend'?'Từ tài khoản':'Vào tài khoản';$('#lfStartL').textContent=dir==='lend'?'Ngày cho vay':'Ngày vay'};lbl();for(const b of document.querySelectorAll('#lfDir button'))b.onclick=()=>{if(ed)return;dir=b.dataset.d;lbl();for(const x of document.querySelectorAll('#lfDir button'))x.setAttribute('aria-pressed',x===b)};
  $('#lfAmt').oninput=e=>{const n=e.target.value.replace(/\D/g,'');e.target.value=n?nf.format(+n):''};
  $('#lfCancel').onclick=()=>d.classList.remove('on');
@@ -1347,10 +1405,11 @@ function loanForm(l){
  $('#lfSave').onclick=()=>{const who=$('#lfWho').value.trim();if(!who){$('#lfWho').focus();return}
   const rate=+$('#lfRate').value.replace(',','.')||0;const due=$('#lfDue').value?new Date($('#lfDue').value).setHours(23,59,0,0):null;
   if(ed){Object.assign(l,{who,rate,unit:$('#lfUnit').value,due,note:$('#lfNote').value.trim()});store.saveMeta();d.classList.remove('on');render();toast('Đã lưu');return}
-  const amt=+$('#lfAmt').value.replace(/\D/g,'');if(!amt){$('#lfAmt').focus();return}
+  const amt=fromTx?fromTx.amount:+$('#lfAmt').value.replace(/\D/g,'');if(!amt){$('#lfAmt').focus();return}
   const sd=new Date($('#lfStart').value);const ts=isNaN(sd)?Date.now():(dayKey(sd)===dayKey(new Date())?Date.now():sd.setHours(12,0,0,0));
   const n={id:'loan_'+Date.now().toString(36),dir,who,rate,unit:$('#lfUnit').value,due,note:$('#lfNote').value.trim(),start:ts,created:Date.now()};
-  meta.loans=[...(meta.loans||[]),n];store.saveMeta();loanTx(n,'out',amt,ts,$('#lfAcc').value);
+  if(fromTx){n.start=fromTx.ts}
+  meta.loans=[...(meta.loans||[]),n];store.saveMeta();if(fromTx&&txns[fromTx.id])linkTx(txns[fromTx.id],n,'out');else loanTx(n,'out',amt,ts,$('#lfAcc').value);
   d.classList.remove('on');loanSel=n.id;if(view!=='loan')go('loan');else render();toast('Đã thêm khoản '+(dir==='lend'?'cho vay':'đi vay')+' '+who)};
 }
 $('#loanSheet').onclick=e=>{if(e.target.id==='loanSheet')$('#loanSheet').classList.remove('on')};
@@ -1367,7 +1426,12 @@ function drawCats(){syncCats();
   +`<button class="ct add" type="button" id="catAdd"><i>+</i><span>Thêm</span></button>`;
  for(const b of document.querySelectorAll('#fCats .ct:not(.add)'))b.onclick=()=>{fCat=b.dataset.c;fCatTouched=true;$('#fSug').hidden=true;drawCats()};
  $('#catAdd').onclick=()=>openCatEd(true);refRow()}
-function refRow(){const on=fType==='income'&&fCat==='ho';$('#fRefRow').hidden=!on;if(!on)return;
+function loanRow(){const on=LOAN_CATS.has(fCat);$('#fLoanRow').hidden=!on;if(!on)return;
+ const dir=['cv','tg','lc'].includes(fCat)?'lend':'borrow';const sel=$('#fLoan'),v=sel.value||(editing&&editing.loan)||'';
+ const L=loans().filter(l=>l.dir===dir&&(!l.closed||l.id===v));
+ sel.innerHTML='<option value="">Không gắn</option>'+L.map(l=>`<option value="${esc(l.id)}">${esc(l.who)}${l.closed?' (đã tất toán)':''}</option>`).join('')+'<option value="__new">+ Khoản mới với người này</option>';
+ sel.value=L.some(l=>l.id===v)?v:'';if(!sel.value&&!editing?.loan){const nm=$('#fName').value;const m=L.find(l=>nameHit({name:nm},l.who));if(m)sel.value=m.id}}
+function refRow(){loanRow();const on=fType==='income'&&fCat==='ho';$('#fRefRow').hidden=!on;if(!on)return;
  const sel=$('#fRef'),v=sel.value;sel.innerHTML='<option value="">Không (tính là thu nhập)</option>'+CATS.expense.map(c=>`<option value="${esc(c[0])}">${esc(c[1])}</option>`).join('');sel.value=v}
 /* refunds from email: tie them to the category of the earlier spend at the same place */
 function linkRefund(t){if(t.type!=='income'||t.cat!=='ho'||t.refCat)return;const k=ruleKey(t);if(!k)return;
@@ -1471,6 +1535,10 @@ $('#fSave').onclick=()=>{
  const ts=new Date($('#fDate').value).getTime()||Date.now();
  const base={type:fType,cat:fCat,amount,ts,name:$('#fName').value.trim(),note:$('#fNote').value.trim(),acc:$('#fAcc').value,excluded:$('#fExc').checked,refCat:fType==='income'&&fCat==='ho'&&$('#fRef').value||null};
  if(!editing&&fRefOf&&base.refCat)base.refOf=fRefOf;
+ if(LOAN_CATS.has(fCat)){let lv=$('#fLoan').value;
+  if(lv==='__new'){const dir=['cv','tg','lc'].includes(fCat)?'lend':'borrow';const who=titleCase((partyOf({name:base.name})||base.name||'Không tên').toLowerCase());
+   const n={id:'loan_'+Date.now().toString(36),dir,who,rate:0,unit:'m',due:null,note:'',start:ts,created:Date.now()};meta.loans=[...(meta.loans||[]),n];store.saveMeta();lv=n.id}
+  base.loan=lv||null;if(fCat==='tg'||fCat==='nv')base.excluded=false}else if(editing&&editing.loan)base.loan=null;
  let t;
  if(editing&&!editing.id.startsWith('demo')){t=Object.assign({},editing,base);if(t.source==='mail'){t.edited=true;if(!t.orig)t.orig={amount:editing.amount,type:editing.type,cat:editing.cat,ts:editing.ts};t.review=false}}
  else{leaveDemo();t=Object.assign({id:'m_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),source:'manual',kind:'manual',created:Date.now()},base)}
