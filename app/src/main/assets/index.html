@@ -695,7 +695,7 @@ const RULES=[
 ];
 const RULE_KINDS=new Set(['vcb','hsbc','generic','manual','notif']);
 const ruleKey=t=>{const k=plain(t.merchant||t.name||'').replace(/\d+/g,' ').replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();return k.length>=3?k.slice(0,48):''};
-function applyRule(t){if(!RULE_KINDS.has(t.kind))return false;const k=ruleKey(t);const r=k&&meta.rules&&meta.rules[k];if(!r)return false;t.type=r.type;t.cat=r.cat;return true}
+function applyRule(t){if(!RULE_KINDS.has(t.kind))return false;const k=ruleKey(t);const r=k&&meta.rules&&meta.rules[k];if(!r||LOAN_CATS.has(r.cat))return false;t.type=r.type;t.cat=r.cat;return true}
 const guessCat=(text,type)=>{if(type==='income')return 'nt';if(type==='transfer')return 'nb';const p=plain(text);for(const [re,c] of RULES)if(re.test(p))return c;return 'kh'};
 
 /* ---------- state ---------- */
@@ -1348,6 +1348,16 @@ function loanCands(dir,want,who){
   .sort((a,b)=>b[1]-a[1]||b[0].ts-a[0].ts).slice(0,60);
 }
 const LOAN_NAMES=[[/^(cho vay|cho muon|vay muon|cho nguoi vay)/,'cv'],[/^(lai cho vay|thu lai)/,'lc'],[/^(thu hoi goc|thu no|thu tien cho vay|thu hoi no)/,'tg'],[/^(nhan tien vay|di vay|vay tien|vay no|muon tien)/,'nv'],[/^(tra lai vay|lai vay|lai di vay)/,'lv'],[/^(tra goc vay|tra no|tra tien vay|tra tien muon)/,'tv']];
+/* loans only from categories the person picked: undo loan categories the app guessed (learned rules, keywords) */
+function loanUnguess(){if(meta.loanFix2)return;meta.loanFix2=1;let n=0;
+ if(meta.rules)for(const k in meta.rules)if(LOAN_CATS.has(meta.rules[k].cat))delete meta.rules[k];
+ const cand=live().filter(t=>LOAN_CATS.has(t.cat)&&!t.edited&&t.source!=='manual'&&t.kind!=='manual');
+ const grp={};for(const t of live().filter(t=>LOAN_CATS.has(t.cat))){const k=(ruleKey(t)||t.id)+'|'+t.cat;grp[k]=(grp[k]||0)+1}
+ for(const t of cand){if(grp[(ruleKey(t)||t.id)+'|'+t.cat]<2)continue; // a lone one is the person's own pick, a group was copied by a learned rule
+  const back=t.type==='income'||t.cat==='tg'||t.cat==='nv'||t.cat==='lc';const n2=Object.assign({},t,{type:back?'income':'expense',cat:back?'nt':'ck'});delete n2.loan;delete n2.ruled;delete n2.smart;txns[t.id]=n2;store.put(n2);n++}
+ const used=new Set(live().map(t=>t.loan).filter(Boolean));
+ for(const l of meta.loans||[])if(l.auto&&!l.deleted&&!used.has(l.id))l.deleted=true;
+ store.saveMeta();if(n&&!location.hash.startsWith('#bg'))setTimeout(()=>toast('Đã trả '+n+' giao dịch app tự đoán là vay về loại thường'),900)}
 function loanCustom(){const cs=meta.cats||[];let ch=0;
  for(const c of cs){const p=plain(c.name||'').trim();const hit=LOAN_NAMES.find(([r])=>r.test(p));if(!hit)continue;const code=hit[1],type=CAT[code].type;
   for(const t of live())if(t.cat===c.id){const n=Object.assign({},t,{cat:code,type});if((t.source==='mail'||t.source==='notif')&&!n.orig){n.edited=true;n.orig={amount:t.amount,type:t.type,cat:t.cat,ts:t.ts}}txns[t.id]=n;store.put(n)}
@@ -1356,7 +1366,7 @@ function loanCustom(){const cs=meta.cats||[];let ch=0;
  if(ch){meta.cats=cs.filter(c=>!c.gone);store.saveMeta();syncCats()}}
 /* any transaction in a loan category joins a loan by itself: money out/in for a new person opens a loan (interest 0, edit later) */
 function autoLoans(){
- if(demo)return 0;let n=0,made=0;loanCustom();
+ if(demo)return 0;let n=0,made=0;loanCustom();loanUnguess();
  const L=live().filter(t=>LOAN_CATS.has(t.cat)&&!t.loan&&!t.noLoan&&!t.cancelled&&t.amount).sort((a,b)=>a.ts-b.ts);
  for(const t of L){const dir=['cv','tg','lc'].includes(t.cat)?'lend':'borrow';
   const who=titleCase((partyOf(t)||t.name||'Không tên').toLowerCase()).trim()||'Không tên';
@@ -1555,12 +1565,12 @@ function linkRefund(t){if(t.type!=='income'||t.cat!=='ho'||t.refCat)return;const
 /* smart category: learned rules first, then past entries that look alike (same words, same time of day, similar amount, same account) */
 let fCatTouched=false,smT=null,fRefOf=null;
 function smartCat(q){
- if(q.name){const k=ruleKey({name:q.name});const r=k&&meta.rules&&meta.rules[k];if(r&&r.type===q.type&&CAT[r.cat])return {cat:r.cat,conf:1,why:'theo "'+shorten(r.name||q.name)+'" lần trước'}}
+ if(q.name){const k=ruleKey({name:q.name});const r=k&&meta.rules&&meta.rules[k];if(r&&r.type===q.type&&CAT[r.cat]&&!LOAN_CATS.has(r.cat))return {cat:r.cat,conf:1,why:'theo "'+shorten(r.name||q.name)+'" lần trước'}}
  const toks=new Set(plain(q.name||'').split(/[^a-z0-9]+/).filter(w=>w.length>=2&&!/^\d+$/.test(w)));
  const d0=new Date(q.ts||Date.now()),hr=d0.getHours()+d0.getMinutes()/60,we=d0.getDay()%6===0,now=Date.now();
  const sc={},nm={},tm={},am={};
  for(const t of live()){
-  if(t.type!==q.type||!CAT[t.cat]||t.cancelled||t.kind==='infer'||t.id===q.id||!t.amount)continue;
+  if(t.type!==q.type||!CAT[t.cat]||LOAN_CATS.has(t.cat)||t.cancelled||t.kind==='infer'||t.id===q.id||!t.amount)continue;
   const chosen=t.source==='manual'||t.edited||t.ruled;
   if(t.cat==='kh'||t.cat==='tk'||(t.cat==='ck'&&t.kind==='notif'&&!chosen))continue; // fallbacks teach nothing
   const d=new Date(t.ts);let w=0,wn=0,wt=0,wa=0;
@@ -1660,12 +1670,12 @@ $('#fSave').onclick=()=>{
    const n={id:'loan_'+Date.now().toString(36),dir,who,rate:0,unit:'m',due:null,note:'',start:ts,created:Date.now()};meta.loans=[...(meta.loans||[]),n];store.saveMeta();lv=n.id}
   base.noLoan=lv==='__none';base.loan=lv&&lv!=='__none'?lv:null;if(fCat==='tg'||fCat==='nv')base.excluded=false}else if(editing&&editing.loan)base.loan=null;
  let t;
- if(editing&&!editing.id.startsWith('demo')){t=Object.assign({},editing,base);if(t.source==='mail'){t.edited=true;if(!t.orig)t.orig={amount:editing.amount,type:editing.type,cat:editing.cat,ts:editing.ts};t.review=false}}
+ if(editing&&!editing.id.startsWith('demo')){t=Object.assign({},editing,base);if(t.source!=='manual'){t.edited=true;if(!t.orig)t.orig={amount:editing.amount,type:editing.type,cat:editing.cat,ts:editing.ts};t.review=false}}
  else{leaveDemo();t=Object.assign({id:'m_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),source:'manual',kind:'manual',created:Date.now()},base)}
  txns[t.id]=t;store.put(t);
  let msg=editing?'Đã lưu thay đổi':'Đã thêm giao dịch';
  // learn: next time the same place gets this category automatically
- if(editing&&(editing.cat!==t.cat||editing.type!==t.type)&&RULE_KINDS.has(t.kind)){const k=ruleKey(t);if(k){
+ if(editing&&(editing.cat!==t.cat||editing.type!==t.type)&&RULE_KINDS.has(t.kind)&&!LOAN_CATS.has(t.cat)){const k=ruleKey(t);if(k){
   meta.rules=meta.rules||{};meta.rules[k]={cat:t.cat,type:t.type,name:t.merchant||t.name};let n=0;
   for(const x of live())if(x.id!==t.id&&!x.edited&&RULE_KINDS.has(x.kind)&&ruleKey(x)===k&&(x.cat!==t.cat||x.type!==t.type)){x.cat=t.cat;x.type=t.type;store.put(x);n++}
   store.saveMeta();msg='Đã lưu. Lần sau "'+shorten(t.merchant||t.name)+'" tự vào '+(CAT[t.cat]?.name||'')+(n?', đã đổi thêm '+n+' giao dịch cũ':'');
