@@ -530,7 +530,8 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
     <div class="card">
       <p style="margin-top:0">Nhập số dư thật trong app ngân hàng. Phần chênh so với các giao dịch đã có sẽ được ghi thành tiền vào hoặc khoản chi thiếu.</p>
       <div class="two-col"><div><label class="f" for="rAcc">Tài khoản</label><select class="in" id="rAcc"><option>Vietcombank</option><option value="Thẻ HSBC">Thẻ HSBC (dư nợ)</option><option>Tiền mặt</option><option>Ví điện tử</option><option>Khác</option></select></div>
-      <div><label class="f" for="rBal" id="rBalL">Số dư hiện tại</label><input class="in" id="rBal" inputmode="numeric" placeholder="0" autocomplete="off"></div></div>
+      <div><label class="f" for="rBal" id="rBalL">Số dư hiện tại</label><div style="display:flex;gap:6px"><button type="button" class="btn ghost" id="rNeg" aria-label="Đổi dấu âm/dương" style="flex:none;padding:0 14px;font-size:18px">±</button><input class="in" id="rBal" inputmode="numeric" placeholder="0" autocomplete="off" style="flex:1;min-width:0"></div></div></div>
+      <p class="hint" id="rNegH" style="margin:6px 0 0">Số âm: bấm ± (VD thẻ trả dư thì dư nợ là số âm).</p>
       <div class="acts"><button class="btn" id="rBtn">Đối soát</button></div>
       <p id="rMsg"></p>
     </div>
@@ -773,7 +774,7 @@ function cardDebt(until=Infinity,skip){
   if(t.acc==='Thẻ HSBC'){d+=t.type==='expense'?t.amount:-t.amount;n++}
   else if(t.type==='transfer'&&t.cat==='tt'){d-=t.amount;n++} // paid from VCB or another account
  }
- return {acc:'Thẻ HSBC',debt:Math.max(d,0),ts:h.ts,src:h.tay?'tay':'hsbc',n};
+ return {acc:'Thẻ HSBC',debt:d,ts:h.ts,src:h.tay?'tay':'hsbc',n};
 }
 function balances(){
  const out=[];const L=moneyTxns();
@@ -794,7 +795,7 @@ function renderBal(){
  const cash=bs.filter(x=>x.bal!=null).reduce((s,x)=>s+x.bal,0);
  el.innerHTML=`<h2 class="flex">Số dư hiện tại<span>${bs.some(x=>x.bal!=null)?'tổng '+mk('bal',(cash<0?'−':'')+short(cash)):'ước tính'}</span><button class="eye" data-eye aria-label="Hiện/ẩn số dư">${reveal.bal?EYE_OFF:EYE_ON}</button></h2>`+bs.map(x=>{
   const c=COL[x.acc]||'#0ea5e9';const ic=`<i style="background:${c}22;color:${c}">${({'Vietcombank':'VCB','Thẻ HSBC':'HSBC','Tiền mặt':'TM','Ví điện tử':'VÍ'})[x.acc]||esc(x.acc.slice(0,2).toUpperCase())}</i>`;
-  if(x.debt!=null)return `<div class="bal">${ic}<span>${esc(x.acc)}<small>Dư nợ, ${x.src==='tay'?'nhập tay':'email'} ${ddmm(x.ts)} ${hm(x.ts)}${x.n?' · +'+x.n+' GD':''}</small></span><b class="neg">${mk('bal','−'+nf.format(Math.round(x.debt)))}</b></div>`;
+  if(x.debt!=null)return `<div class="bal">${ic}<span>${esc(x.acc)}<small>${x.debt<0?'Dư có (trả dư)':'Dư nợ'}, ${x.src==='tay'?'nhập tay':'email'} ${ddmm(x.ts)} ${hm(x.ts)}${x.n?' · +'+x.n+' GD':''}</small></span><b class="${x.debt>0?'neg':''}">${mk('bal',(x.debt>0?'−':'+')+nf.format(Math.abs(Math.round(x.debt))))}</b></div>`;
   if(x.bal==null)return `<div class="bal">${ic}<span>${esc(x.acc)}<small>Chưa biết số dư</small></span><button class="btn ghost" data-bal="${esc(x.acc)}">Nhập số dư</button></div>`;
   return `<div class="bal">${ic}<span>${esc(x.acc)}<small>${x.src==='notif'?'Thông báo VCB':x.src==='stmt'?'Sao kê VCB':'Nhập tay'} ${ddmm(x.ts)} ${hm(x.ts)}${x.n?' · +'+x.n+' GD':''}</small></span><b${x.bal<0&&reveal.bal?' class="neg"':''}>${mk('bal',(x.bal<0?'−':'')+vnd(Math.abs(x.bal)).replace(' ₫',''))}</b></div>`}).join('')
   +`<p class="hint" style="margin:6px 0 0">Số dư tính từ lần biết số dư gần nhất (thông báo VCB hoặc lần nhập tay ở mục Đối soát), cộng trừ các giao dịch sau đó.</p>`;
@@ -952,7 +953,7 @@ function pushWidget(){pushReminders();
    card:c?{due:ddmm(c.due),left:c.left,amount:c.amount!=null?short(c.amount):'?',paid:short(c.paid),
     status:c.done?'ok':c.left<0?'bad':c.left<=(+meta.dueBefore||3)?'warn':'',label:c.done?'Đã trả đủ':c.left<0?'Quá hạn':c.left===0?'Hôm nay':'Còn '+c.left+' ngày'}:null,
    bal:(()=>{const v=balances().find(x=>x.acc==='Vietcombank');return v&&v.bal!=null?short(v.bal):''})(),
-   debt:(()=>{const v=balances().find(x=>x.debt!=null);return v?short(v.debt):''})(),
+   debt:(()=>{const v=balances().find(x=>x.debt!=null);return v?(v.debt<0?'+':'')+short(v.debt):''})(),
    alpha:meta.wAlpha==null?100:+meta.wAlpha,
    recent:rec}));
  }catch(err){console.warn('widget',err)}
@@ -1480,7 +1481,7 @@ const GOLD_CHI={chi:1,luong:10,g:1/3.75};
 const aVal=a=>a.kind==='gold'?Math.round((+a.qty||0)*(GOLD_CHI[a.unit]||1)*(+a.price||0)):(+a.amt||0);
 function netWorth(){
  const g={bank:[],lend:[],held:[],gold:[],save:[],other:[],borrow:[],debt:[]};
- for(const b of balances()){if(b.debt!=null){if(Math.round(b.debt)>0)g.debt.push({auto:1,name:b.acc,sub:'Dư nợ thẻ',v:Math.round(b.debt)})}else if(b.bal!=null&&Math.round(b.bal)!==0)g.bank.push({auto:1,name:b.acc,sub:'Số dư hiện tại',v:Math.round(b.bal)})}
+ for(const b of balances()){if(b.debt!=null){if(Math.round(b.debt)>0)g.debt.push({auto:1,name:b.acc,sub:'Dư nợ thẻ',v:Math.round(b.debt)});else if(Math.round(b.debt)<0)g.bank.push({auto:1,name:b.acc,sub:'Dư có (trả dư)',v:-Math.round(b.debt)})}else if(b.bal!=null&&Math.round(b.bal)!==0)g.bank.push({auto:1,name:b.acc,sub:'Số dư hiện tại',v:Math.round(b.bal)})}
  for(const l of loans()){if(l.closed)continue;const c=loanCalc(l);if(c.p<=0)continue;
   const sub='Gốc '+short(c.p)+(c.dueInt?' + lãi '+(l.dir==='lend'?'chưa thu ':'chưa trả ')+short(c.dueInt):'');
   g[l.dir==='lend'?'lend':'borrow'].push({auto:1,name:l.who,sub,v:Math.round(c.p+(c.dueInt||0))})}
@@ -1973,9 +1974,11 @@ function renderSkipped(){
  $('#skipClear').onclick=()=>{meta.skipped=[];store.saveMeta();renderSkipped()};
 }
 $('#syncBtn').onclick=()=>{if(syncing){stopReq=true;$('#pmsg').textContent='Đang dừng, chờ các email đang tải…'}else sync(false,true)};
-$('#rBal').oninput=e=>{const n=e.target.value.replace(/\D/g,'');e.target.value=n?nf.format(+n):''};
+const sNum=v=>{v=String(v).trim();const neg=/^[-−–]/.test(v);const n=v.replace(/\D/g,'');return n?(neg?-1:1)*+n:null};
+$('#rBal').oninput=e=>{const v=e.target.value.trim();const n=sNum(v);e.target.value=n==null?(/^[-−–]$/.test(v)?'-':''):(n<0||Object.is(n,-0)?'-':'')+nf.format(Math.abs(n))};
 $('#rAcc').onchange=()=>{$('#rBalL').textContent=$('#rAcc').value==='Thẻ HSBC'?'Dư nợ hiện tại':'Số dư hiện tại'};
-$('#rBtn').onclick=()=>{const v=$('#rBal').value.replace(/\D/g,'');if(!v){$('#rBal').focus();return}if(demo){demo=false;txns={}}$('#rMsg').textContent=reconcile($('#rAcc').value,+v);$('#rBal').value='';render()};
+$('#rNeg').onclick=()=>{const e=$('#rBal');const v=e.value.trim();e.value=/^[-−–]/.test(v)?v.replace(/^[-−–]\s*/,''):'-'+v;e.focus()};
+$('#rBtn').onclick=()=>{const v=sNum($('#rBal').value);if(v==null){$('#rBal').focus();return}if(demo){demo=false;txns={}}$('#rMsg').textContent=reconcile($('#rAcc').value,v);$('#rBal').value='';render()};
 $('#fullBtn').onclick=()=>sync(true,true);
 $('#qrySave').onclick=()=>{meta.q=$('#qry').value.trim()||DEFAULT_Q;store.saveMeta();toast('Đã lưu câu lệnh tìm')};
 $('#qryReset').onclick=()=>{meta.q=DEFAULT_Q;$('#qry').value=DEFAULT_Q;store.saveMeta()};
