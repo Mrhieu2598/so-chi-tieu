@@ -405,6 +405,7 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
 .agrp{margin-top:14px}.agrp h3{display:flex;align-items:center;gap:8px;font-size:15px;margin:0 0 4px}.agrp h3 i{width:10px;height:10px;border-radius:4px;background:var(--c)}.agrp h3 b{margin-left:auto;font:700 15px "Space Grotesk",sans-serif}
 .arow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14.5px}.arow span{flex:1;min-width:0}.arow small{display:block;color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.arow b{font:600 15px "Space Grotesk",sans-serif;white-space:nowrap}.arow.ed{cursor:pointer}
 .akinds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}.akinds button{border:1px solid var(--line);background:var(--card,#fff);border-radius:14px;padding:10px 4px;font:600 13px inherit;color:inherit}.akinds button[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);color:var(--c)}
+.atot{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:8px}.atot small{display:block;font-size:12px;color:var(--mute)}.atot b{font:700 17px "Space Grotesk",sans-serif;white-space:nowrap}.atot .big{grid-column:1/-1}.atot .big b{font-size:24px}
 .anet{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}.anet small{display:block;font-size:12px;color:var(--mute)}.anet b{font:700 17px "Space Grotesk",sans-serif}
 .lsug{margin-top:10px;background:color-mix(in srgb,var(--pri2) 8%,transparent);border-radius:14px;padding:10px 12px;font-size:13.5px}
 .lsug small{display:block;color:var(--pri2);font-weight:600;margin-bottom:4px}
@@ -1483,9 +1484,9 @@ function netWorth(){
  const g={bank:[],lend:[],held:[],gold:[],save:[],other:[],borrow:[],debt:[]};
  for(const b of balances()){if(b.debt!=null){if(Math.round(b.debt)>0)g.debt.push({auto:1,name:b.acc,sub:'Dư nợ thẻ',v:Math.round(b.debt)});else if(Math.round(b.debt)<0)g.bank.push({auto:1,name:b.acc,sub:'Dư có (trả dư)',v:-Math.round(b.debt)})}else if(b.bal!=null&&Math.round(b.bal)!==0)g.bank.push({auto:1,name:b.acc,sub:'Số dư hiện tại',v:Math.round(b.bal)})}
  for(const l of loans()){if(l.closed)continue;const c=loanCalc(l);if(c.p<=0)continue;
-  const sub='Gốc '+short(c.p)+(c.dueInt?' + lãi '+(l.dir==='lend'?'chưa thu ':'chưa trả ')+short(c.dueInt):'');
+  const sub='Gốc '+nf.format(Math.round(c.p))+(c.dueInt?' + lãi '+(l.dir==='lend'?'chưa thu ':'chưa trả ')+nf.format(Math.round(c.dueInt)):'');
   g[l.dir==='lend'?'lend':'borrow'].push({auto:1,name:l.who,sub,v:Math.round(c.p+(c.dueInt||0))})}
- for(const a of assets())g[a.kind]&&g[a.kind].push({a,name:a.name,sub:a.kind==='gold'?String(a.qty).replace('.',',')+' '+({chi:'chỉ',luong:'lượng',g:'gram'})[a.unit||'chi']+' · '+short(a.price||0)+'/chỉ':(a.note||''),v:aVal(a)});
+ for(const a of assets())g[a.kind]&&g[a.kind].push({a,name:a.name,sub:a.kind==='gold'?String(a.qty).replace('.',',')+' '+({chi:'chỉ',luong:'lượng',g:'gram'})[a.unit||'chi']+' · '+nf.format(a.price||0)+'/chỉ':(a.note||''),v:aVal(a)});
  const tot=k=>g[k].reduce((s,x)=>s+x.v,0);
  const asset=['bank','lend','held','gold','save','other'].reduce((s,k)=>s+tot(k),0),debt=tot('debt')+tot('borrow');
  return {g,tot,asset,debt,net:asset-debt}}
@@ -1505,15 +1506,14 @@ function netChart(){const h=meta.netHist||{};const ks=Object.keys(h).sort().slic
  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:70px;margin-top:10px" role="img" aria-label="Tài sản ròng theo ngày"><polyline fill="none" stroke="#0d9488" stroke-width="2.4" stroke-linejoin="round" points="${pts.map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' ')}"/><circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="4" fill="#0d9488"/></svg><div class="alg" style="justify-content:space-between"><span style="--c:transparent">${ddmm(new Date(ks[0]).getTime())}</span><span style="--c:transparent">hôm nay</span></div>`}
 function renderAssets(){const el=$('#assetBody');const w=netWorth();snapNet(w);
  const grp=k=>{const L=w.g[k];const man=['held','gold','save','other','debt'].includes(k);if(!L.length&&!man&&k==='bank')return '';
-  return `<div class="agrp"><h3 style="--c:${AKIND[k].c}"><i></i>${AKIND[k].n}<b class="${k==='debt'||k==='borrow'?'neg':''}">${mk('bal',((k==='debt'||k==='borrow')&&w.tot(k)?'−':'')+short(w.tot(k)))}</b></h3>
-  ${L.map(x=>`<div class="arow${x.a?' ed':''}" ${x.a?`data-a="${esc(x.a.id)}"`:''}><span>${esc(x.name)}<small>${[x.auto?'Tự tính':'',x.sub||'',x.a&&x.a.upd?'cập nhật '+ddmm(x.a.upd):''].filter(Boolean).map(esc).join(' · ')}</small></span><b>${mk('bal',nf.format(x.v))}</b></div>`).join('')}
+  return `<div class="agrp"><h3 style="--c:${AKIND[k].c}"><i></i>${AKIND[k].n}<b class="${k==='debt'||k==='borrow'?'neg':''}">${((k==='debt'||k==='borrow')&&w.tot(k)?'−':'')+vnd(w.tot(k))}</b></h3>
+  ${L.map(x=>`<div class="arow${x.a?' ed':''}" ${x.a?`data-a="${esc(x.a.id)}"`:''}><span>${esc(x.name)}<small>${[x.auto?'Tự tính':'',x.sub||'',x.a&&x.a.upd?'cập nhật '+ddmm(x.a.upd):''].filter(Boolean).map(esc).join(' · ')}</small></span><b>${nf.format(x.v)}</b></div>`).join('')}
   ${man?`<button class="lnk" data-add="${k}" style="padding:6px 0">+ Thêm ${AKIND[k].add.toLowerCase()}</button>`:''}
   ${k==='bank'?'<p class="hint" style="margin:4px 0 0">Lấy từ mục Số dư hiện tại.</p>':k==='lend'||k==='borrow'?`<p class="hint" style="margin:4px 0 0">${L.length?'':'Chưa có khoản nào. '}Tự lấy từ Báo cáo cho vay (gốc còn lại + lãi chưa ${k==='lend'?'thu':'trả'}). <button class="lnk" data-loan style="padding:0">Mở báo cáo ›</button></p>`:''}</div>`};
- el.innerHTML=`<div class="sec"><h2 class="flex">Tổng tài sản<button class="eye" data-eye aria-label="Hiện/ẩn">${reveal.bal?EYE_OFF:EYE_ON}</button></h2>
-  <div class="anet"><div><small>Tài sản</small><b>${mk('bal',short(w.asset))}</b></div><div><small>Nợ</small><b class="neg">${mk('bal',w.debt?'−'+short(w.debt):'0')}</b></div><div><small>Ròng</small><b>${mk('bal',sgn(w.net))}</b></div></div>
-  ${w.asset?aBar(w):''}${reveal.bal?netChart():''}</div>
+ el.innerHTML=`<div class="sec"><h2>Tổng tài sản</h2>
+  <div class="atot"><div><small>Tài sản</small><b>${vnd(w.asset)}</b></div><div><small>Nợ</small><b class="neg">${w.debt?'−':''}${vnd(w.debt)}</b></div><div class="big"><small>Tài sản ròng</small><b>${w.net<0?'−':''}${vnd(Math.abs(w.net))}</b></div></div>
+  ${w.asset?aBar(w):''}${netChart()}</div>
   <div class="sec">${['bank','lend','held','gold','save','other','borrow','debt'].map(grp).join('')}</div>`;
- el.querySelector('[data-eye]').onclick=()=>toggleEye('bal');
  for(const b of el.querySelectorAll('[data-add]'))b.onclick=()=>assetForm(null,b.dataset.add);for(const b of el.querySelectorAll('[data-loan]'))b.onclick=()=>go('loan');
  for(const r of el.querySelectorAll('[data-a]'))r.onclick=()=>assetForm(assets().find(a=>a.id===r.dataset.a))}
 function assetForm(a,kind){const d=$('#assetSheet');d.classList.add('on');const ed=!!a;let k=a?a.kind:kind||'held';
