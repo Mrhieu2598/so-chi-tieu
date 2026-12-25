@@ -312,6 +312,12 @@ class Bridge(
         Reminders.save(ctx.applicationContext, json)
     }
 
+    /** New income/expense notifications (JSON array built by the page). */
+    @JavascriptInterface
+    fun notifyTxns(json: String) {
+        Reminders.txnNotify(ctx.applicationContext, json)
+    }
+
     @JavascriptInterface
     fun requestNotifications(id: String) {
         val h = host ?: return reply(id, false, "io: không có giao diện")

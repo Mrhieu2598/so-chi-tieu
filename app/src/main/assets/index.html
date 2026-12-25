@@ -547,6 +547,7 @@ body[data-v=loan] .fabx{opacity:0;pointer-events:none;transform:scale(.6)}
     <h4 class="gh">Bảo mật và widget</h4>
     <div class="card list">
       <div class="li"><span>Khoá app bằng vân tay<small id="lockMsg">Hoặc mã khoá màn hình</small></span><input type="checkbox" class="sw" id="lockChk" aria-label="Khoá app"></div>
+      <div class="li"><span>Báo giao dịch mới<small>Mỗi khoản thu, chi mới: nhận hay chi, ai, bao nhiêu, xếp vào mục nào</small></span><input type="checkbox" class="sw" id="txnNtfChk" aria-label="Báo giao dịch mới"></div>
       <div class="li"><span>Phiên làm việc 1 phút<small>Không thao tác 1 phút thì ẩn số tiền và hỏi vân tay lại</small></span><input type="checkbox" class="sw" id="sessChk" aria-label="Phiên làm việc"></div>
       <div class="li col"><span>Độ đậm nền widget<b id="wAlphaV">100%</b></span><input type="range" id="wAlpha" min="0" max="100" step="5" value="100"><small class="sub">Kéo sang trái để nền trong suốt hơn, 0% là chỉ còn chữ.</small></div>
     </div>
@@ -887,8 +888,20 @@ function applyNotif(p){
   name:(p.sign==='+'?'Nhận tiền':'Chi')+(d?' · '+shorten(d):' (VCB)'),note:d,merchant:d,bal:p.bal,
   detail:'Từ thông báo Vietcombank'+(p.bal!=null?' · số dư sau GD '+nf.format(p.bal)+' ₫':'')};
  if(applyRule(t))t.ruled=true;else smartFill(t);
- txns[id]=t;store.put(t);return (p.sign==='+'?'+':'−')+nf.format(p.amount)+' ₫';
+ txns[id]=t;store.put(t);noteNew(t);return (p.sign==='+'?'+':'−')+nf.format(p.amount)+' ₫';
 }
+/* phone notification for each new income/expense the app records: who, how much, which category */
+let newNotes=[];
+const noteNew=t=>{if(t&&t.id)newNotes.push(t.id)};
+function flushNotes(){const ids=[...new Set(newNotes)];newNotes=[];if(!ids.length||meta.txnNotify===false||!NB||!NB.notifyTxns)return;
+ const now=Date.now();const L=ids.map(id=>txns[id]).filter(t=>t&&!t.deleted&&!t.cancelled&&!t.dupOf&&!t.ntf&&t.amount&&t.ts>now-2*DAY&&t.ts<now+DAY);
+ if(!L.length)return;for(const t of L){t.ntf=1;store.put(t)}
+ const item=t=>{const who=shorten(partyOf(t)||t.name||'');const c=CAT[t.cat];
+  const verb=t.type==='income'?'Nhận':t.type==='transfer'?'Chuyển':'Chi',sign=t.type==='income'?'+':t.type==='expense'?'−':'';
+  return {id:t.id,title:verb+' '+sign+nf.format(t.amount)+' ₫'+(c?' · '+c.name:''),
+   text:(who?(t.type==='income'?'Từ ':'Cho ')+who+'\n':'')+(t.acc||'')+' · '+hm(t.ts)+' '+ddmm(t.ts)+'\nĐã xếp vào mục: '+(c?c.name:'Khác')+(t.smart?' (app tự đoán)':'')+'. Chạm để xem, sửa.'}};
+ const out=L.length>6?[{id:'sum_'+now,title:L.length+' giao dịch mới',text:'Chi '+nf.format(L.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0))+' ₫, nhận '+nf.format(L.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0))+' ₫. Chạm để xem.'}]:L.map(item);
+ try{NB.notifyTxns(JSON.stringify(out))}catch(e){}}
 /* entries spoken into the widget's quick sheet */
 function ingestQuick(){
  if(!NB||!NB.takeQuick)return 0;let arr=[];try{arr=JSON.parse(NB.takeQuick()||'[]')}catch(e){return 0}
@@ -908,7 +921,7 @@ function ingestNotifs(){
  for(const x of arr.sort((a,b)=>a.ts-b.ts)){let res='bỏ qua (không đọc được số tiền)';
   try{const p=parseNotif(x);if(p){res=applyNotif(p);n++}}catch(e){res='lỗi: '+e.message}
   meta.nlog.push({ts:+x.ts||Date.now(),text:String((x.title||'')+' · '+(x.text||'')).slice(0,220),res})}
- meta.nlog=meta.nlog.slice(-20);store.saveMeta();store.flush();if(!BG)render();return n;
+ meta.nlog=meta.nlog.slice(-20);flushNotes();store.saveMeta();store.flush();if(!BG)render();return n;
 }
 function renderNotifBox(){
  const ok=!!(NB&&NB.notifAccess&&NB.notifAccess());
@@ -1283,7 +1296,7 @@ function renderList(){
 function renderMail(){
  renderSkipped();renderRules();renderNotifBox();
  $('#notiChk').checked=meta.notify!==false;$('#dueDays').value=meta.dueDays||'';$('#dueBefore').value=meta.dueBefore||'';
- $('#lockChk').checked=!!(NB&&NB.getLock&&NB.getLock());$('#sessChk').checked=!(NB&&NB.getSession)||NB.getSession();{const a=meta.wAlpha==null?100:+meta.wAlpha;$('#wAlpha').value=a;$('#wAlphaV').textContent=a+'%'}
+ $('#lockChk').checked=!!(NB&&NB.getLock&&NB.getLock());$('#sessChk').checked=!(NB&&NB.getSession)||NB.getSession();$('#txnNtfChk').checked=meta.txnNotify!==false;{const a=meta.wAlpha==null?100:+meta.wAlpha;$('#wAlpha').value=a;$('#wAlphaV').textContent=a+'%'}
  const la=(meta.anchors||[]).slice(-1)[0];if(la&&!$('#rMsg').textContent)$('#rMsg').textContent='Mốc gần nhất: '+la.acc+' '+nf.format(la.bal)+' ₫ lúc '+new Date(la.ts).toLocaleString('vi-VN');
  $('#syncInfo').textContent=meta.lastSync?('Lần cuối: '+new Date(meta.lastSync).toLocaleString('vi-VN')+' · '+live().filter(t=>t.source==='mail').length+' giao dịch từ email'):'Chưa đồng bộ. Lần đầu mất vài phút, hãy giữ app mở.';
  $('#qry').value=meta.q||DEFAULT_Q;$('#auto').checked=meta.auto!==false;
@@ -1938,7 +1951,7 @@ async function sync(full,interactive=true,onlyIds=null){
    const id=p.key;const ex=txns[id];
    if(ex&&!(ex.kind==='cancel'&&ex.deleted)){dup++;meta.seen.push(p.msgId);return}
    const t=Object.assign({id,created:Date.now()},p,ex?{cancelled:true}:{});delete t.key;if(applyRule(t))t.ruled=true;else smartFill(t);
-   if(t.kind==='vcb'){const n=live().find(x=>x.kind==='notif'&&x.type!=='income'&&!x.edited&&x.amount===t.amount&&Math.abs(x.ts-t.ts)<30*60e3);if(n){delete txns[n.id];t.notifId=n.id;if(n.bal!=null)t.bal=n.bal;if(n.cat!==t.cat&&n.ruled){t.cat=n.cat;t.type=n.type}}}txns[id]=t;store.put(t);added++;
+   if(t.kind==='vcb'){const n=live().find(x=>x.kind==='notif'&&x.type!=='income'&&!x.edited&&x.amount===t.amount&&Math.abs(x.ts-t.ts)<30*60e3);if(n){delete txns[n.id];t.notifId=n.id;if(n.ntf)t.ntf=1;if(n.bal!=null)t.bal=n.bal;if(n.cat!==t.cat&&n.ruled){t.cat=n.cat;t.type=n.type}}}txns[id]=t;store.put(t);added++;noteNew(t);
    log('+ '+(t.type==='income'?'+':'−')+nf.format(t.amount)+' ₫ · '+t.name+(t.cancelled?' (đã huỷ)':''));
   };
   const BATCH=20;
@@ -1955,7 +1968,7 @@ async function sync(full,interactive=true,onlyIds=null){
    store.saveMeta();store.flush(); // keep progress if the sync is interrupted
    await sleep(0);
   }
-  linkDups();inferCard();
+  linkDups();inferCard();flushNotes();
   const tail=(dup?', bỏ '+dup+' email trùng':'')+(canc?', '+canc+' đơn huỷ':'')+(skippedNow.length?', bỏ qua '+skippedNow.length+' email':'');
   if(stopReq){store.saveMeta();prog(done/Math.max(total,1),'Đã dừng ở '+done+'/'+total+': thêm '+added+' giao dịch'+tail+'. Bấm Đồng bộ ngay để làm tiếp.')}
   else{if(!onlyIds)meta.lastSync=Date.now();store.saveMeta();prog(1,'Xong: thêm '+added+' giao dịch'+tail+'.')}
@@ -2014,13 +2027,14 @@ function renderRules(){
 }
 $('#repBtn').onclick=()=>go('report');
 $('#nBtn').onclick=()=>{if(NB&&NB.openNotifAccess)NB.openNotifAccess();else toast('Chỉ có trên app Android')};
-window.__go=v=>{if(v==='add'){openForm(null);return}if(['home','list','mail','report','ai'].includes(v))go(v)};
+window.__go=v=>{if(v==='add'){openForm(null);return}if(String(v).startsWith('tx:')){const t=txns[v.slice(3)];go('list');if(t&&!t.deleted)setTimeout(()=>openForm(t),150);return}if(['home','list','mail','report','ai'].includes(v))go(v)};
 $('#repBack').onclick=()=>go('home');
 $('#notiChk').onchange=async e=>{meta.notify=e.target.checked;if(meta.notify){try{await nb('requestNotifications')}catch(err){meta.notify=false;e.target.checked=false;toast('Chưa được cấp quyền thông báo')}}store.saveMeta()};
 $('#dueDays').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueDays=n>0&&n<60?n:0;store.saveMeta();toast('Đã lưu')};
 $('#dueBefore').onchange=e=>{const n=+e.target.value.replace(/\D/g,'');meta.dueBefore=n>0&&n<20?n:0;store.saveMeta();toast('Đã lưu')};
 $('#wAlpha').oninput=e=>{$('#wAlphaV').textContent=e.target.value+'%'};
 $('#wAlpha').onchange=e=>{meta.wAlpha=+e.target.value;store.saveMeta();pushWidget();toast('Đã đổi độ trong suốt widget')};
+$('#txnNtfChk').onchange=async e=>{meta.txnNotify=e.target.checked;store.saveMeta();if(e.target.checked){try{await nb('requestNotifications')}catch(err){toast('Chưa được cấp quyền thông báo');return}}toast(e.target.checked?'Sẽ báo mỗi giao dịch mới':'Đã tắt báo giao dịch mới')};
 $('#sessChk').onchange=e=>{if(NB&&NB.setSession)NB.setSession(e.target.checked);toast(e.target.checked?'Đã bật phiên làm việc 1 phút':'Đã tắt phiên làm việc')};
 $('#lockChk').onchange=async e=>{const on=e.target.checked;try{await nb('setLock',on);$('#lockMsg').textContent=on?'Đã bật khoá. App sẽ hỏi vân tay mỗi khi mở lại.':'Đã tắt khoá.'}catch(err){e.target.checked=!on;$('#lockMsg').textContent=err.code==='no_biometric'?'Máy chưa cài vân tay hoặc mã khoá màn hình.':'Chưa bật được khoá.'}};
 let wipeArm=0;
@@ -2242,6 +2256,7 @@ store.init().then(()=>{
  if(NB&&NB.setAutoSync)NB.setAutoSync(meta.auto!==false);
  ingestNotifs();setInterval(()=>{if(!document.hidden&&!syncing)ingestNotifs()},15000);
  if(NB&&NB.startView){const sv=NB.startView();if(sv)window.__go(sv)}
+ if(!BG&&NB&&NB.requestNotifications&&meta.txnNotify!==false&&!meta.ntfAsked){meta.ntfAsked=1;store.saveMeta();setTimeout(()=>nb('requestNotifications').catch(()=>{}),2500)}
  if(NB&&NB.takeVoice){const vt=NB.takeVoice();if(vt)setTimeout(()=>window.__voiceCmd(vt),300)}
  pushWidget();
  if(!demo&&meta.auto!==false&&meta.lastSync&&Date.now()-meta.lastSync>36e5)sync(false,false);

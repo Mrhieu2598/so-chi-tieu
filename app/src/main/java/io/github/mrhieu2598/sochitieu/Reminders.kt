@@ -54,6 +54,41 @@ object Reminders {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** One notification per new income/expense the page recorded: [{id,title,text}]. */
+    fun txnNotify(ctx: Context, json: String) {
+        if (!canNotify(ctx)) return
+        val arr = try { org.json.JSONArray(json) } catch (_: Exception) { return }
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel("txn") == null) {
+            nm.createNotificationChannel(NotificationChannel("txn", "Giao dịch mới", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Báo mỗi khoản thu, chi app vừa ghi và mục đã xếp vào"
+            })
+        }
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val key = o.optString("id")
+            val nid = 50_000 + (key.hashCode() and 0x7ffff)
+            val open = PendingIntent.getActivity(
+                ctx, nid, Intent(ctx, MainActivity::class.java).putExtra("view", "tx:" + key).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val pub = NotificationCompat.Builder(ctx, "txn").setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("Sổ chi tiêu").setContentText("Có giao dịch mới").build()
+            val n = NotificationCompat.Builder(ctx, "txn")
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(o.optString("title"))
+                .setContentText(o.optString("text"))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(o.optString("text")))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(pub)
+                .setGroup("txn")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            try { NotificationManagerCompat.from(ctx).notify(nid, n) } catch (_: SecurityException) {}
+        }
+    }
+
     private fun notify(ctx: Context, id: Int, title: String, text: String, view: String = "") {
         if (!canNotify(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
