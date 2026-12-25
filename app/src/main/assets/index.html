@@ -875,6 +875,7 @@ function parseNotif(n){
 function applyNotif(p){
  const id='ntf_'+p.ts+'_'+p.sign+p.amount;
  if(txns[id])return 'trùng';
+ if(live().some(t=>t.acc==='Vietcombank'&&(t.kind==='notif'||t.kind==='vcb')&&t.amount===p.amount&&(t.type==='income')===(p.sign==='+')&&Math.abs((t.notifTs||t.ts)-p.ts)<3*60e3&&(t.kind==='notif'||t.notifId)))return 'trùng (thông báo lặp)';
  if(p.bal!=null){meta.anchors=(meta.anchors||[]).concat({acc:'Vietcombank',bal:p.bal,ts:p.ts,src:'notif'}).slice(-120)}
  if(p.sign==='-'){
   const em=live().find(t=>t.kind==='vcb'&&!t.notifId&&t.amount===p.amount&&Math.abs(t.ts-p.ts)<30*60e3);
@@ -890,11 +891,25 @@ function applyNotif(p){
  if(applyRule(t))t.ruled=true;else smartFill(t);
  txns[id]=t;store.put(t);noteNew(t);return (p.sign==='+'?'+':'−')+nf.format(p.amount)+' ₫';
 }
+/* a VCB e-mail receipt and the app notification for the same transfer are one transaction: keep the e-mail, carry over what the person edited */
+function mergeNotif(t,n){n.deleted=true;n.mergedInto=t.id;store.put(n);t.notifId=n.id;t.notifTs=n.ts;if(n.ntf)t.ntf=1;if(n.bal!=null)t.bal=n.bal;
+ if(n.edited||n.ruled){t.cat=n.cat;t.type=n.type;if(n.ruled)t.ruled=true}
+ if(n.edited){for(const k of ['edited','excluded','loan','noLoan','refCat','refOf','note'])if(n[k]!=null)t[k]=n[k];t.edited=true}}
+/* one-off: undo double entries left by earlier versions (edited notification + e-mail, repeated notifications) */
+function fixDoubles(){if(meta.dupFix>=1||demo)return;meta.dupFix=1;let n=0;
+ const L=live().filter(t=>t.acc==='Vietcombank'&&(t.kind==='notif'||t.kind==='vcb')).sort((a,b)=>a.ts-b.ts);
+ for(const e of L.filter(t=>t.kind==='vcb')){const x=L.find(y=>y.kind==='notif'&&!y.deleted&&y.type!=='income'&&y.amount===e.amount&&Math.abs(y.ts-e.ts)<30*60e3);if(!x)continue;
+  mergeNotif(e,x);store.put(e);n++}
+ const N=live().filter(t=>t.kind==='notif').sort((a,b)=>a.ts-b.ts);
+ for(let i=0;i<N.length;i++){const a=N[i];if(a.deleted)continue;for(let j=i+1;j<N.length&&N[j].ts-a.ts<3*60e3;j++){const b=N[j];if(b.deleted||b.amount!==a.amount||b.type!==a.type)continue;
+  const drop=b.edited&&!a.edited?a:b;drop.deleted=true;store.put(drop);n++;if(drop===a)break}}
+ const d0=live().filter(t=>t.dupOf).length;linkDups();n+=live().filter(t=>t.dupOf).length-d0;
+ store.saveMeta();if(n&&!location.hash.startsWith('#bg'))setTimeout(()=>toast('Đã gộp '+n+' giao dịch bị ghi 2 lần'),1200);return n}
 /* phone notification for each new income/expense the app records: who, how much, which category */
 let newNotes=[];
 const noteNew=t=>{if(t&&t.id)newNotes.push(t.id)};
 function flushNotes(){const ids=[...new Set(newNotes)];newNotes=[];if(!ids.length||meta.txnNotify===false||!NB||!NB.notifyTxns)return;
- const now=Date.now();const L=ids.map(id=>txns[id]).filter(t=>t&&!t.deleted&&!t.cancelled&&!t.dupOf&&!t.ntf&&t.amount&&t.ts>now-2*DAY&&t.ts<now+DAY);
+ const now=Date.now();const L=ids.map(id=>txns[id]).filter(t=>t&&!t.deleted&&!t.cancelled&&!t.dupOf&&!t.ntf&&t.amount&&t.ts>now-2*DAY&&t.ts<now+DAY&&!live().some(o=>o.id!==t.id&&o.ntf&&o.amount===t.amount&&o.acc===t.acc&&Math.abs(o.ts-t.ts)<30*60e3));
  if(!L.length)return;for(const t of L){t.ntf=1;store.put(t)}
  const item=t=>{const who=shorten(partyOf(t)||t.name||'');const c=CAT[t.cat];
   const verb=t.type==='income'?'Nhận':t.type==='transfer'?'Chuyển':'Chi',sign=t.type==='income'?'+':t.type==='expense'?'−':'';
@@ -1078,7 +1093,7 @@ function sums(d){let e=0,i=0;for(const t of live())if(counts(t)&&inMonth(t,d)){i
 
 /* ---------- render ---------- */
 function render(){
- syncCats();try{autoLoans()}catch(e){console.warn('loans',e)}
+ syncCats();try{fixDoubles()}catch(e){console.warn('dup',e)}try{autoLoans()}catch(e){console.warn('loans',e)}
  $('#mlbl').textContent='Tháng '+(cur.getMonth()+1)+'/'+cur.getFullYear();
  $('#mpick').style.visibility=view==='mail'||view==='ai'||view==='loan'||view==='asset'?'hidden':'visible';
  $('#ttl').textContent={home:'Tổng quan',list:'Giao dịch',mail:'Cài đặt',report:'Báo cáo tháng',ai:'Trợ lý'}[view];
@@ -1781,8 +1796,8 @@ const prettyMerchant=s=>{const p=plain(s);if(/^grab/.test(p))return 'Grab';if(/s
 function linkDups(){
  const shops=live().filter(t=>t.kind==='shopee'||t.kind==='tiktok');
  for(const t of live()){
-  if(t.dupOf||t.edited||t.type!=='expense'||!(t.kind==='hsbc'||t.kind==='generic'))continue;
-  if(!/shopee|tiktok|shp|spay/.test(plain(t.merchant||t.name)))continue;
+  if(t.dupOf||t.edited||t.type!=='expense'||!['hsbc','generic','vcb','notif'].includes(t.kind))continue;
+  if(!/shopee|tiktok|shp|spay|airpay/.test(plain([t.merchant,t.name,t.note].join(' '))))continue;
   const hit=shops.find(s=>Math.abs(s.amount-t.amount)<=1&&Math.abs(s.ts-t.ts)<3*864e5&&!s.cancelled);
   if(hit){t.dupOf=hit.id;t.excluded=true;store.put(t)}
  }
@@ -1951,7 +1966,7 @@ async function sync(full,interactive=true,onlyIds=null){
    const id=p.key;const ex=txns[id];
    if(ex&&!(ex.kind==='cancel'&&ex.deleted)){dup++;meta.seen.push(p.msgId);return}
    const t=Object.assign({id,created:Date.now()},p,ex?{cancelled:true}:{});delete t.key;if(applyRule(t))t.ruled=true;else smartFill(t);
-   if(t.kind==='vcb'){const n=live().find(x=>x.kind==='notif'&&x.type!=='income'&&!x.edited&&x.amount===t.amount&&Math.abs(x.ts-t.ts)<30*60e3);if(n){delete txns[n.id];t.notifId=n.id;if(n.ntf)t.ntf=1;if(n.bal!=null)t.bal=n.bal;if(n.cat!==t.cat&&n.ruled){t.cat=n.cat;t.type=n.type}}}txns[id]=t;store.put(t);added++;noteNew(t);
+   if(t.kind==='vcb'){const n=live().find(x=>x.kind==='notif'&&x.type!=='income'&&x.amount===t.amount&&Math.abs(x.ts-t.ts)<30*60e3);if(n){mergeNotif(t,n);if(n.bal!=null)t.bal=n.bal;if(n.cat!==t.cat&&n.ruled){t.cat=n.cat;t.type=n.type}}}txns[id]=t;store.put(t);added++;noteNew(t);
    log('+ '+(t.type==='income'?'+':'−')+nf.format(t.amount)+' ₫ · '+t.name+(t.cancelled?' (đã huỷ)':''));
   };
   const BATCH=20;
