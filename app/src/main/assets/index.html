@@ -711,11 +711,21 @@ const LS='sochitieu.v1';
 const store={kind:'local',chain:Promise.resolve(),_t:0,
  async init(){this.loadLocal()},
  readLocal(){try{return JSON.parse(localStorage.getItem(LS)||'null')}catch(e){return null}},
- loadLocal(){const v=this.readLocal();if(v){txns=v.txns||{};meta=Object.assign({},meta,v.meta||{})}if(meta.q===OLD_Q)meta.q=DEFAULT_Q},
- flush(){clearTimeout(this._t);this._t=0;try{localStorage.setItem(LS,JSON.stringify({txns,meta}))}catch(e){console.warn('save',e)}pushWidget()},
+ loadLocal(){const v=this.readLocal();if(v){txns=v.txns||{};meta=Object.assign({},meta,v.meta||{})}this.base=meta.rev||0;if(meta.q===OLD_Q)meta.q=DEFAULT_Q},
+ base:0,
+ // the hourly/notification sync runs in a second, hidden page: take in what it saved instead of writing over it
+ mergeIn(){const v=this.readLocal();if(!v||!v.meta||(v.meta.rev||0)<=this.base)return false;
+  const T=v.txns||{};for(const id in T){if(id.startsWith('demo'))continue;const a=txns[id],b=T[id];if(!a||(b._u||0)>(a._u||0))txns[id]=b}
+  const M=v.meta,uniq=(A,B,k)=>{const m=new Map();for(const x of [...(A||[]),...(B||[])])m.set(k(x),x);return [...m.values()]};
+  meta.nlog=uniq(meta.nlog,M.nlog,x=>x.ts+'|'+x.text).sort((a,b)=>a.ts-b.ts).slice(-20);
+  meta.anchors=uniq(meta.anchors,M.anchors,x=>x.acc+'|'+x.ts+'|'+x.bal).sort((a,b)=>a.ts-b.ts).slice(-120);
+  meta.seen=[...new Set([...(meta.seen||[]),...(M.seen||[])])];
+  for(const k of ['lastSync','stmts','skipped','dupFix','loanFix2','cardFix'])if(M[k]!=null&&(meta[k]==null||(k==='lastSync'&&M[k]>meta[k])))meta[k]=M[k];
+  meta.rev=Math.max(meta.rev||0,M.rev||0);this.base=meta.rev;if(demo&&Object.keys(T).length)demo=false;return true},
+ flush(){clearTimeout(this._t);this._t=0;try{this.mergeIn();meta.rev=(meta.rev||0)+1;this.base=meta.rev;localStorage.setItem(LS,JSON.stringify({txns,meta}))}catch(e){console.warn('save',e)}pushWidget()},
  saveLocal(){clearTimeout(this._t);this._t=setTimeout(()=>this.flush(),250)},
  safe(id){return String(id).replace(/[^A-Za-z0-9_-]/g,'_')},
- put(t){this.saveLocal()},
+ put(t){if(t)t._u=Date.now();this.saveLocal()},
  saveMeta(){meta.seen=meta.seen.slice(-3000);this.saveLocal()},
  async wipe(){clearTimeout(this._t);this._t=0;try{localStorage.removeItem(LS)}catch(e){}}
 };
@@ -1720,7 +1730,7 @@ function delTx(t,el){if(!t)return;
  const before=Object.assign({},t);
  // mail items keep a tombstone so the next sync does not bring them back
  if(t.source==='mail'||t.source==='notif'){txns[t.id]=Object.assign({},t,{deleted:true});store.put(txns[t.id])}
- else{delete txns[t.id];if(store.kind==='db')store.chain=store.chain.then(()=>store.col.doc(store.safe(t.id)).delete()).catch(()=>{});else store.saveLocal()}
+ else{txns[t.id]=Object.assign({},t,{deleted:true});store.put(txns[t.id]);if(store.kind==='db')store.chain=store.chain.then(()=>store.col.doc(store.safe(t.id)).delete()).catch(()=>{});else store.saveLocal()}
  render();toast('Đã xoá "'+(t.name||CAT[t.cat]?.name||'giao dịch')+'"',()=>{txns[before.id]=before;store.put(before);render()})};
  // let the row collapse first so the list doesn't jump
  if(el){el.style.height=el.offsetHeight+'px';el.classList.add('gone');requestAnimationFrame(()=>{el.style.height='0px'});setTimeout(fin,200)}else fin();
@@ -2109,7 +2119,7 @@ function aiConfirm(title,lines,okLabel,danger){return new Promise(res=>{
 const aiDate=s=>{const m=/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(String(s||''));return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||12),+(m[5]||0)).getTime():null};
 const aiT=t=>({id:t.id,date:new Date(t.ts).toLocaleString('vi-VN',{hour12:false}),type:t.type,category:t.cat,category_name:CAT[t.cat]?.name||'',amount:t.amount,name:t.name||'',account:t.acc||'',note:(t.note||'').slice(0,80),source:t.source});
 const aiLine=t=>`${{expense:'Chi',income:'Thu',transfer:'Chuyển'}[t.type]||''} <b>${nf.format(t.amount)} ₫</b> · ${esc(CAT[t.cat]?.name||'')}${t.name?' · '+esc(t.name):''}<br><small>${new Date(t.ts).toLocaleString('vi-VN',{hour12:false,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})} · ${esc(t.acc||'')}</small>`;
-function aiDelete(t){if(t.source==='mail'||t.source==='notif'){txns[t.id]=Object.assign({},t,{deleted:true});store.put(txns[t.id])}else{delete txns[t.id];store.saveLocal()}}
+function aiDelete(t){if(t.source==='mail'||t.source==='notif'){txns[t.id]=Object.assign({},t,{deleted:true});store.put(txns[t.id])}else{txns[t.id]=Object.assign({},t,{deleted:true});store.put(txns[t.id])}}
 async function aiRun(fc){const a=fc.args||{};
  switch(fc.name){
  case 'add_transaction':{
@@ -2280,8 +2290,7 @@ store.init().then(()=>{
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden||syncing||store._t||BG)return;
  setTimeout(()=>{if(!syncing)ingestNotifs();if(view==='mail')renderNotifBox()},300);
- const v=store.readLocal();if(!v||!v.txns)return;
- if((v.meta&&v.meta.lastSync||0)>(meta.lastSync||0)){txns=v.txns;meta=Object.assign({},meta,v.meta);demo=false;render()}
+ if(store.mergeIn())render();
 });
 }
 </script>
