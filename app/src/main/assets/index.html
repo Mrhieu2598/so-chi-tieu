@@ -895,8 +895,12 @@ function applyNotif(p){
  if(p.sign==='+'){type='income';cat=/hoan tien|refund|hoan tra/.test(pd)?'ho':/luong|salary/.test(pd)?'lu':'nt'}
  else if(CARDPAY.test(pd)){type='transfer';cat='tt'}
  else{type='expense';const g=guessCat(d,'expense');cat=g==='kh'?'ck':g}
+ // who sent / got the money, from VCB's "CT tu <tk> <NAME> toi <tk> <NAME>" or "<NAME> chuyen tien"
+ const who=(()=>{const m1=p.sign==='+'?/CT tu \S+ (.+?) toi /i.exec(d):/ toi \S+ ([^.]+?)\s*$/i.exec(d);
+  const m2=/(?:^|\.)([A-Z][A-Z ]{3,40}?) chuyen (?:tien|khoan)/.exec(d);const w=(m1&&m1[1])||(p.sign==='+'&&m2&&m2[1])||'';
+  return w?titleCase(w.toLowerCase().trim()):''})();
  const t={id,source:'notif',kind:'notif',type,cat,amount:p.amount,ts:p.ts,acc:'Vietcombank',created:Date.now(),
-  name:(p.sign==='+'?'Nhận tiền':'Chi')+(d?' · '+shorten(d):' (VCB)'),note:d,merchant:d,bal:p.bal,
+  name:(p.sign==='+'?'Nhận tiền':'Chi')+(who?' · '+who:d?' · '+shorten(d):' (VCB)'),note:d,merchant:d,bal:p.bal,
   detail:'Từ thông báo Vietcombank'+(p.bal!=null?' · số dư sau GD '+nf.format(p.bal)+' ₫':'')};
  if(applyRule(t))t.ruled=true;else smartFill(t);
  txns[id]=t;store.put(t);noteNew(t);return (p.sign==='+'?'+':'−')+nf.format(p.amount)+' ₫';
