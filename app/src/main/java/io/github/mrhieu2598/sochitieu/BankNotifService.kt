@@ -19,19 +19,34 @@ class BankNotifService : NotificationListenerService() {
         private val AMOUNT = Regex("[+-]\\s?\\d[\\d.,]*\\s*(VND|VNĐ|đ)", RegexOption.IGNORE_CASE)
     }
 
+    /** After a reconnect (app update, phone restart) pick up bank notifications still in the shade. */
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        try {
+            activeNotifications?.forEach { handle(it) }
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        handle(sbn)
+    }
+
+    private fun handle(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
         val ex = sbn.notification?.extras ?: return
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))
             ?.toString() ?: ""
-        val all = "$title $text"
+        val lines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() } ?: emptyList()
+        val all = "$title $text ${lines.joinToString(" ")}"
         val fromVcbApp = sbn.packageName.startsWith("com.VCB", ignoreCase = true)
         if (!fromVcbApp && !BANK.containsMatchIn(all)) return
-        if (!AMOUNT.containsMatchIn(all)) return
-        if (NotifStore.add(this, sbn.packageName, title, text, sbn.postTime)) {
-            SyncWorker.ingestSoon(applicationContext)
-        }
+        // grouped (inbox-style) notifications keep each transaction on its own line
+        val items = if (AMOUNT.containsMatchIn(text)) listOf(text) else lines.filter { AMOUNT.containsMatchIn(it) }
+        var added = false
+        for (body in items) if (NotifStore.add(this, sbn.packageName, title, body, sbn.postTime)) added = true
+        if (added) SyncWorker.ingestSoon(applicationContext)
     }
 }
 

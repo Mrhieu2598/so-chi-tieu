@@ -936,7 +936,7 @@ function ingestNotifs(){
  for(const x of arr.sort((a,b)=>a.ts-b.ts)){let res='bỏ qua (không đọc được số tiền)';
   try{const p=parseNotif(x);if(p){res=applyNotif(p);n++}}catch(e){res='lỗi: '+e.message}
   meta.nlog.push({ts:+x.ts||Date.now(),text:String((x.title||'')+' · '+(x.text||'')).slice(0,220),res})}
- meta.nlog=meta.nlog.slice(-20);flushNotes();store.saveMeta();store.flush();if(!BG)render();return n;
+ meta.nlog=meta.nlog.slice(-20);store.saveMeta();store.flush();try{flushNotes()}catch(e){console.warn('notes',e)}store.flush();if(!BG)render();return n;
 }
 function renderNotifBox(){
  const ok=!!(NB&&NB.notifAccess&&NB.notifAccess());
@@ -1983,7 +1983,7 @@ async function sync(full,interactive=true,onlyIds=null){
    store.saveMeta();store.flush(); // keep progress if the sync is interrupted
    await sleep(0);
   }
-  linkDups();inferCard();flushNotes();
+  linkDups();inferCard();try{flushNotes()}catch(e){console.warn('notes',e)}
   const tail=(dup?', bỏ '+dup+' email trùng':'')+(canc?', '+canc+' đơn huỷ':'')+(skippedNow.length?', bỏ qua '+skippedNow.length+' email':'');
   if(stopReq){store.saveMeta();prog(done/Math.max(total,1),'Đã dừng ở '+done+'/'+total+': thêm '+added+' giao dịch'+tail+'. Bấm Đồng bộ ngay để làm tiếp.')}
   else{if(!onlyIds)meta.lastSync=Date.now();store.saveMeta();prog(1,'Xong: thêm '+added+' giao dịch'+tail+'.')}

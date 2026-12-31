@@ -331,6 +331,15 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // some phones drop the notification listener after an app update until it is asked to bind again
+        try {
+            if (androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName) &&
+                android.os.Build.VERSION.SDK_INT >= 24
+            ) android.service.notification.NotificationListenerService.requestRebind(
+                android.content.ComponentName(this, BankNotifService::class.java),
+            )
+        } catch (_: Exception) {
+        }
         if (AppLock.session(this) && stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > AppLock.SESSION_MS &&
             lockView.visibility != View.VISIBLE
         ) {
